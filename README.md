@@ -97,7 +97,7 @@ To point the connector at a different file (for trying it out), set `DRIFT_DATA_
 
 drift can share its list with the To-do tab in tend, through a small private sync API that runs with tend. It is off until you give drift a settings file, so nothing leaves this laptop by default.
 
-Create `%USERPROFILE%.driftsync.json` (beside `tasks.json`):
+Create `%USERPROFILE%\.drift\sync.json` (beside `tasks.json`):
 
     { "url": "https://your-tend-deployment", "key": "your-laptop-key" }
 

@@ -241,9 +241,14 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     },
     onLocalChange() {
       if (!scheduling || closed) return
-      // While backing off, the retry timer decides when to try again.
-      if (failures > 0) return
       if (ownStamp !== null && deps.fileStamp?.() === ownStamp) return
+      // While backing off, a fresh local change pulls the next retry in to the debounce,
+      // so a task added right after the network returns doesn't wait out a long backoff.
+      if (failures > 0) {
+        clearTimeout(timer)
+        timer = setTimeout(() => void syncNow(), debounce)
+        return
+      }
       clearTimeout(debounceTimer)
       debounceTimer = setTimeout(() => void syncNow(), debounce)
     },
