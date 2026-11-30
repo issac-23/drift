@@ -260,8 +260,11 @@ export function withFileLock<T>(
   }
 }
 
-/** Under the lock: re-read the file, apply the change to the fresh copy, write it back. */
-function mutate<T>(fn: (tasks: Task[]) => T): T {
+/**
+ * Under the lock: re-read the file, apply the change to the fresh copy, write it back.
+ * `writeIf` can say the change was a no-op (given fn's result), which skips the write.
+ */
+function mutate<T>(fn: (tasks: Task[]) => T, writeIf: (result: T) => boolean = () => true): T {
   const file = getDataFile()
   for (let attempt = 0; ; attempt++) {
     try {
@@ -269,6 +272,7 @@ function mutate<T>(fn: (tasks: Task[]) => T): T {
         const { tasks, invalid } = readAll(file, true)
         const result = fn(tasks)
         // If another process took the lock over meanwhile, don't write alongside it: start again.
+        if (!writeIf(result)) return result
         assertHeld()
         writeAll(file, tasks, invalid)
         return result
@@ -338,6 +342,38 @@ export function updateTask(
 
 export function setStatus(id: string, status: Status): Task | null {
   return updateTask(id, { status })
+}
+
+/**
+ * Fold tasks fetched from the sync server into the local file. A remote task is taken only when
+ * the local copy is missing or the remote `updatedAt` is strictly newer (ties keep local), so a
+ * delete travels like any other edit. Remote entries that fail validation are skipped, local
+ * entries that fail validation are left as they are. Nothing is written when nothing changed,
+ * so the file watcher does not fire for a no-op. Returns whether the file changed.
+ */
+export function mergeRemote(remote: unknown[]): boolean {
+  return mutate(
+    (tasks) => {
+      const byId = new Map(tasks.map((t) => [t.id, t]))
+      let changed = false
+      for (const entry of remote) {
+        const parsed = TaskSchema.safeParse(normaliseTask(entry))
+        if (!parsed.success) continue
+        const incoming = parsed.data
+        const local = byId.get(incoming.id)
+        if (!local) {
+          tasks.push(incoming)
+          byId.set(incoming.id, incoming)
+          changed = true
+        } else if (Date.parse(incoming.updatedAt) > Date.parse(local.updatedAt)) {
+          Object.assign(local, incoming)
+          changed = true
+        }
+      }
+      return changed
+    },
+    (changed) => changed,
+  )
 }
 
 /** Soft delete: the task stays in the file with deletedAt set. */

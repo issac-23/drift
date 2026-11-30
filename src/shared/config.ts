@@ -52,3 +52,17 @@ export const RENDERER_RELOAD_DELAY_MS = 1000
 export const FULLSCREEN_POLL_MS = 1000
 // Slack (physical px) when deciding a window covers its whole monitor.
 export const FULLSCREEN_TOLERANCE_PX = 2
+
+// Sync with the tend API (see src/main/sync.ts).
+// Steady-state gap between sync cycles.
+export const SYNC_INTERVAL_MS = 30_000
+// Wait after a local file change before syncing, so a burst of edits is one request.
+export const SYNC_DEBOUNCE_MS = 1500
+// A request that takes longer than this counts as a failure.
+export const SYNC_TIMEOUT_MS = 15_000
+// Waits after consecutive failures (the last step repeats).
+export const SYNC_BACKOFF_MS = [30_000, 60_000, 120_000, 300_000]
+// Tasks per POST; the server accepts at most 1000.
+export const SYNC_BATCH_SIZE = 500
+// How often the panel re-words "synced N min ago".
+export const SYNC_LABEL_TICK_MS = 30_000

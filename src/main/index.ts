@@ -16,11 +16,14 @@ import {
 import { CH } from '../shared/ipc'
 import { clampBall, computeLayout } from '../shared/layout'
 import type { Layout, Point, Rect } from '../shared/layout'
-import { addTask, CATEGORIES, deleteTask, getDataFile, loadTasks, setStatus, STATUSES, updateTask } from '../shared/store'
+import { addTask, CATEGORIES, deleteTask, getDataFile, loadTasks, mergeRemote, setStatus, STATUSES, updateTask } from '../shared/store'
 import type { Category, Status, Task } from '../shared/types'
 import { readSettings, writeSettings } from './settings'
 import { startFullscreenWatcher } from './fullscreen'
 import { watchDataFile } from './watcher'
+import { createSyncClient, getSyncFile, readSyncSettings, statStamp } from './sync'
+import type { SyncClient } from './sync'
+import type { SyncStatus } from '../shared/sync-status'
 
 const dataFile = getDataFile()
 const settingsFile = path.join(path.dirname(dataFile), 'settings.json')
@@ -47,6 +50,8 @@ let crashTimes: number[] = []
 let userHidden = false
 let fullscreenHidden = false
 let stopFullscreenWatch: (() => void) | null = null
+let syncClient: SyncClient | null = null
+let syncStatus: SyncStatus = { state: 'off' }
 
 const resourcePath = (name: string): string => path.join(app.getAppPath(), 'resources', name)
 
@@ -109,6 +114,28 @@ function pushTasks(force = false, attempt = 0): void {
   win.webContents.send(CH.tasks, tasks)
 }
 
+function setSyncStatus(s: SyncStatus): void {
+  syncStatus = s
+  if (win && !win.isDestroyed()) win.webContents.send(CH.syncStatus, s)
+}
+
+/** Start syncing when sync.json is valid; otherwise leave it off. Read once at start. */
+function startSync(): void {
+  const settings = readSyncSettings(getSyncFile(dataFile))
+  if (!settings) return
+  syncClient = createSyncClient({
+    settings,
+    fetch,
+    loadLocal: () => loadTasks({ includeDeleted: true }),
+    mergeRemote,
+    // The watcher would also notice the merge write; pushing now just makes it immediate.
+    onMerged: () => pushTasks(),
+    onStatus: setSyncStatus,
+    fileStamp: () => statStamp(dataFile),
+  })
+  syncClient.start()
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: WINDOW_WIDTH,
@@ -145,6 +172,7 @@ function createWindow(): void {
   win.once('ready-to-show', () => {
     relayout()
     pushTasks(true)
+    win?.webContents.send(CH.syncStatus, syncStatus)
     applyVisibility()
   })
   win.on('closed', () => {
@@ -170,6 +198,7 @@ function createWindow(): void {
   })
   win.webContents.on('did-finish-load', () => {
     if (!layout) return
+    win?.webContents.send(CH.syncStatus, syncStatus)
     win?.webContents.send(CH.layout, layout)
     pushTasks(true)
   })
@@ -263,6 +292,7 @@ const isDelta = (v: unknown): v is number =>
 
 function registerIpc(): void {
   ipcMain.handle(CH.getTasks, (e): Task[] => (fromWindow(e) ? (readTasksSafe() ?? lastTasks) : []))
+  ipcMain.handle(CH.getSyncStatus, (e): SyncStatus => (fromWindow(e) ? syncStatus : { state: 'off' }))
   ipcMain.handle(CH.getLayout, (e) => (fromWindow(e) ? layout : null))
 
   ipcMain.handle(CH.addTask, (e, input: unknown) => {
@@ -360,7 +390,10 @@ if (!app.requestSingleInstanceLock()) {
   }
 
   // The tray is the only way out, so closing every window must not quit.
-  app.on('will-quit', () => stopFullscreenWatch?.())
+  app.on('will-quit', () => {
+    stopFullscreenWatch?.()
+    syncClient?.stop()
+  })
   app.on('window-all-closed', () => {
     if (quitting) app.quit()
   })
@@ -371,7 +404,11 @@ if (!app.requestSingleInstanceLock()) {
     createWindow()
     createTray()
     startWatchingFullscreen()
-    watchDataFile(dataFile, WATCH_DEBOUNCE_MS, () => pushTasks())
+    startSync()
+    watchDataFile(dataFile, WATCH_DEBOUNCE_MS, () => {
+      pushTasks()
+      syncClient?.onLocalChange()
+    })
 
     const onDisplayChange = (): void => relayout()
     screen.on('display-metrics-changed', onDisplayChange)
