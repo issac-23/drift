@@ -15,7 +15,7 @@ test.beforeEach(async () => {
   dataFile = path.join(dir, 'tasks.json')
   app = await electron.launch({
     args: [path.join(__dirname, '..')],
-    env: { ...process.env, DRIFT_DATA_FILE: dataFile },
+    env: { ...process.env, DRIFT_DATA_FILE: dataFile, DRIFT_SYNC_FILE: path.join(dir, 'sync.json') },
   })
 })
 

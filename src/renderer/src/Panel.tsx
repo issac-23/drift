@@ -3,6 +3,8 @@ import { MAX_TITLE_LENGTH, NOTICE_MS } from '../../shared/config'
 import type { Rect, Side } from '../../shared/layout'
 import { CATEGORIES, STATUSES } from '../../shared/types'
 import type { Category, Status, Task } from '../../shared/types'
+import { syncLabel } from '../../shared/sync-status'
+import type { SyncStatus } from '../../shared/sync-status'
 import { TaskRow } from './TaskRow'
 
 const TAB_LABEL: Record<Status, string> = {
@@ -33,7 +35,29 @@ interface Props {
   faded: boolean
   pinned: boolean
   tasks: Task[]
+  sync: { status: SyncStatus; now: number }
   onTogglePin: () => void
+}
+
+const SYNC_DOT: Record<SyncStatus['state'], string> = {
+  off: 'border border-muted/50 bg-transparent',
+  syncing: 'bg-muted/60',
+  synced: 'bg-school/70',
+  offline: 'bg-emails/70',
+}
+
+function SyncDot({ sync }: { sync: { status: SyncStatus; now: number } }): React.JSX.Element {
+  const label = syncLabel(sync.status, sync.now)
+  return (
+    <span
+      data-testid="sync-dot"
+      data-state={sync.status.state}
+      role="img"
+      aria-label={label}
+      title={label}
+      className={`ml-2 inline-block h-1.5 w-1.5 rounded-full align-middle ${SYNC_DOT[sync.status.state]}`}
+    />
+  )
 }
 
 function AddBox({ category }: { category: Category }): React.JSX.Element {
@@ -80,7 +104,7 @@ function AddBox({ category }: { category: Category }): React.JSX.Element {
   )
 }
 
-export function Panel({ rect, side, open, faded, pinned, tasks, onTogglePin }: Props): React.JSX.Element {
+export function Panel({ rect, side, open, faded, pinned, tasks, sync, onTogglePin }: Props): React.JSX.Element {
   const [tab, setTab] = useState<Status>('todo')
 
   const counts = useMemo(() => {
@@ -132,7 +156,10 @@ export function Panel({ rect, side, open, faded, pinned, tasks, onTogglePin }: P
       }}
     >
       <header className="flex items-center justify-between px-5 pt-4">
-        <h1 className="m-0 font-display text-[22px] font-medium italic leading-none tracking-tight text-text">drift</h1>
+        <h1 className="m-0 font-display text-[22px] font-medium italic leading-none tracking-tight text-text">
+          drift
+          <SyncDot sync={sync} />
+        </h1>
         <button
           type="button"
           data-testid="pin"

@@ -93,6 +93,22 @@ That makes `out\mcp\drift-mcp.mjs` inside your drift folder (for example `C:\Use
 
 To point the connector at a different file (for trying it out), set `DRIFT_DATA_FILE` in the entry's `env`, the same as for the app.
 
+## Sync with your phone (tend)
+
+drift can share its list with the To-do tab in tend, through a small private sync API that runs with tend. It is off until you give drift a settings file, so nothing leaves this laptop by default.
+
+Create `%USERPROFILE%.driftsync.json` (beside `tasks.json`):
+
+    { "url": "https://your-tend-deployment", "key": "your-laptop-key" }
+
+`url` is the address of your tend deployment (https; plain http only for a server on this machine). `key` is this laptop's own key, taken from your own key file for the sync API (the one you generated when setting up tend's `DRIFT_SYNC_KEYS`). Never commit either value; this repository is public.
+
+Restart drift after creating or changing the file. Without a valid file, sync stays off and drift behaves exactly as before; it says so once in the console log and never prints the key.
+
+How it works: drift sends its tasks (deleted ones included) when it starts, a moment after you change the list, and every 30 seconds, then folds in whatever the phone changed. For each task the newer `updatedAt` wins, and a delete is just another edit. The local file is the queue while offline: failed attempts retry after 30 s, 1 min, 2 min, then every 5 min. A small dot beside the title shows the state (hover for "synced 2 min ago", "offline, will retry" or "sync off"). A task dated more than 5 minutes ahead of the server clock is refused by the server and logged once.
+
+To try it without touching your real setup, set `DRIFT_SYNC_FILE` to another file. When `DRIFT_DATA_FILE` is set, drift looks for `sync.json` beside that file instead.
+
 ## For developers
 
 See `AGENTS.md` for the layout and the checks (`npm run typecheck`, `npm test`, `npm run test:e2e`, `npm run build`).

@@ -1,10 +1,11 @@
 import { FADE_TRANSITION_MS, OPACITY_ACTIVE, OPACITY_IDLE } from '../../shared/config'
 import { Ball } from './Ball'
-import { useLayout, useShell, useTasks } from './hooks'
+import { useLayout, useShell, useSyncStatus, useTasks } from './hooks'
 import { Panel } from './Panel'
 
 export default function App(): React.JSX.Element | null {
   const tasks = useTasks()
+  const sync = useSyncStatus()
   const layout = useLayout()
   const shell = useShell()
 
@@ -27,6 +28,7 @@ export default function App(): React.JSX.Element | null {
         faded={shell.faded}
         pinned={shell.pinned}
         tasks={tasks}
+        sync={sync}
         onTogglePin={shell.togglePin}
       />
       <Ball

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CLOSE_DELAY_MS, IDLE_FADE_MS, OPEN_DELAY_MS } from '../../shared/config'
+import { CLOSE_DELAY_MS, IDLE_FADE_MS, OPEN_DELAY_MS, SYNC_LABEL_TICK_MS } from '../../shared/config'
 import type { Layout } from '../../shared/layout'
+import { isSyncStatus } from '../../shared/sync-status'
+import type { SyncStatus } from '../../shared/sync-status'
 import type { Task } from '../../shared/types'
 
 export function useTasks(): Task[] {
@@ -15,6 +17,30 @@ export function useTasks(): Task[] {
     }
   }, [])
   return tasks
+}
+
+export function useSyncStatus(): { status: SyncStatus; now: number } {
+  const [status, setStatus] = useState<SyncStatus>({ state: 'off' })
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    let alive = true
+    const accept = (s: unknown): void => {
+      if (alive && isSyncStatus(s)) {
+        setStatus(s)
+        setNow(Date.now())
+      }
+    }
+    void window.drift.getSyncStatus().then(accept)
+    const off = window.drift.onSyncStatus(accept)
+    // Re-word "synced N min ago" as time passes.
+    const tick = window.setInterval(() => setNow(Date.now()), SYNC_LABEL_TICK_MS)
+    return () => {
+      alive = false
+      off()
+      window.clearInterval(tick)
+    }
+  }, [])
+  return { status, now }
 }
 
 export function useLayout(): Layout | null {
