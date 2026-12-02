@@ -22,6 +22,7 @@ import type { Task } from '../shared/types'
 import { readSettings, writeSettings } from './settings'
 import { startFullscreenWatcher } from './fullscreen'
 import { watchDataFile } from './watcher'
+import { createVisibility } from './visibility'
 import { createSyncClient, getSyncFile, readSyncSettings, statStamp } from './sync'
 import type { SyncClient } from './sync'
 import type { SyncStatus } from '../shared/sync-status'
@@ -46,13 +47,21 @@ let retryTimer: NodeJS.Timeout | undefined
 let saveTimer: NodeJS.Timeout | undefined
 let quitting = false
 let crashTimes: number[] = []
-// Why the window may be hidden: the user chose Hide in the tray, or a fullscreen app is in front.
-// Kept apart so leaving fullscreen never shows a window the user hid.
-let userHidden = false
-let fullscreenHidden = false
 let stopFullscreenWatch: (() => void) | null = null
 let syncClient: SyncClient | null = null
 let syncStatus: SyncStatus = { state: 'off' }
+
+const liveWin = (): BrowserWindow | null => (win && !win.isDestroyed() ? win : null)
+// Created up front so every caller can use it; until the window exists (or once it is gone) it does nothing.
+const visibility = createVisibility({
+  isVisible: () => liveWin()?.isVisible() ?? false,
+  show: () => {
+    const w = liveWin()
+    w?.showInactive()
+    w?.setAlwaysOnTop(true, 'screen-saver')
+  },
+  hide: () => liveWin()?.hide(),
+})
 
 const resourcePath = (name: string): string => path.join(app.getAppPath(), 'resources', name)
 
@@ -191,7 +200,7 @@ function createWindow(): void {
     relayout()
     pushTasks(true)
     win?.webContents.send(CH.syncStatus, syncStatus)
-    applyVisibility()
+    visibility.apply()
   })
   win.on('closed', () => {
     win = null
@@ -225,30 +234,6 @@ function createWindow(): void {
   else void win.loadFile(path.join(__dirname, '../renderer/index.html'))
 }
 
-/** Show or hide the window from the two reasons it may be hidden. Never takes focus. */
-function applyVisibility(): void {
-  if (!win || win.isDestroyed()) return
-  const shouldShow = !userHidden && !fullscreenHidden
-  if (shouldShow && !win.isVisible()) {
-    win.showInactive()
-    win.setAlwaysOnTop(true, 'screen-saver')
-  } else if (!shouldShow && win.isVisible()) {
-    win.hide()
-  }
-}
-
-/** Tray Show/Hide acts on what is on screen: an explicit Show also overrides fullscreen hiding. */
-function toggleVisible(): void {
-  if (!win || win.isDestroyed()) return
-  if (win.isVisible()) {
-    userHidden = true
-  } else {
-    userHidden = false
-    fullscreenHidden = false
-  }
-  applyVisibility()
-}
-
 function startWatchingFullscreen(): void {
   stopFullscreenWatch = startFullscreenWatcher(
     () => {
@@ -256,10 +241,7 @@ function startWatchingFullscreen(): void {
       const h = win.getNativeWindowHandle()
       return h.length >= 8 ? h.readBigUInt64LE(0) : BigInt(h.readUInt32LE(0))
     },
-    (fullscreen) => {
-      fullscreenHidden = fullscreen
-      applyVisibility()
-    },
+    (fullscreen) => visibility.fullscreen(fullscreen),
   )
 }
 
@@ -270,8 +252,7 @@ function reloadPage(): void {
   win.setIgnoreMouseEvents(true, { forward: true })
   dragStartBall = null
   lastTasksJson = ''
-  userHidden = false
-  applyVisibility()
+  visibility.reload()
   win.webContents.reload()
 }
 
@@ -280,7 +261,7 @@ function createTray(): void {
   tray.setToolTip('drift')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Show/Hide', click: toggleVisible },
+      { label: 'Show/Hide', click: () => visibility.trayToggle() },
       { label: 'Reload', click: reloadPage },
       { type: 'separator' },
       {
@@ -292,7 +273,7 @@ function createTray(): void {
       },
     ]),
   )
-  tray.on('click', toggleVisible)
+  tray.on('click', () => visibility.trayToggle())
 }
 
 // ---- IPC: every argument is validated here, whatever the renderer sends ----
@@ -348,7 +329,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (userHidden) toggleVisible()
+    visibility.secondInstance()
   })
 
   // Only the installed app starts at login; never register the dev electron.exe.
