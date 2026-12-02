@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Point } from '../shared/layout'
+import { renameWithRetry } from '../shared/store'
 
 export interface Settings {
   ball?: Point
@@ -26,13 +27,18 @@ export function readSettings(file: string): Settings {
 
 /** Merge `patch` into the saved settings, so saving one key never drops another. */
 export function writeSettings(file: string, patch: Settings): void {
+  const tmp = `${file}.${process.pid}.tmp`
   try {
     const next = { ...readSettings(file), ...patch }
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    const tmp = `${file}.${process.pid}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(next), 'utf8')
-    fs.renameSync(tmp, file)
+    renameWithRetry(tmp, file)
   } catch {
     // losing a remembered setting is harmless
+    try {
+      fs.rmSync(tmp, { force: true })
+    } catch {
+      /* nothing more to do */
+    }
   }
 }
