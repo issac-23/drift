@@ -60,7 +60,7 @@ export function useLayout(): Layout | null {
 export type Zone = 'ball' | 'panel' | null
 
 /**
- * True while a title edit input has focus, or a rename failed and its error is showing:
+ * True while a title edit or add-box input has focus, or a rename failed and its error is showing:
  * the panel must neither close nor fade then.
  */
 function isEditing(): boolean {
