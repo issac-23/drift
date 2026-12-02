@@ -23,14 +23,9 @@ const TaskSchema = z.object({
   title: z.string(),
   category: z.enum(CATEGORIES),
   status: z.enum(STATUSES),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  deletedAt: z.string().nullable(),
-})
-
-const FileShapeSchema = z.object({
-  version: z.literal(1),
-  tasks: z.array(z.unknown()),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  deletedAt: z.iso.datetime().nullable(),
 })
 
 /** Category names used before school/emails existed; mapped on read so old files stay valid. */
@@ -76,7 +71,7 @@ function backupCorrupt(file: string): boolean {
 }
 
 /**
- * Read every task, soft-deleted ones included. Missing file is empty; a bad file is set aside.
+ * Read every task, soft-deleted ones included. Missing file is empty; an unparseable file is set aside; an unknown version throws.
  * When `forWrite` is set and the bad file could not be set aside, throw: writing then would
  * overwrite data that was never backed up.
  */
@@ -90,11 +85,22 @@ function readEntries(file: string): unknown[] | null {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw err
   }
+  let doc: unknown
   try {
-    return FileShapeSchema.parse(JSON.parse(raw)).tasks
+    doc = JSON.parse(raw)
   } catch {
     return null
   }
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return null
+  const { version, tasks } = doc as { version?: unknown; tasks?: unknown }
+  // Parseable but not ours (a newer drift, say): never set aside or overwrite it.
+  if (version !== 1) {
+    throw new Error(`${file}: unknown task file version ${String(version)}; refusing to overwrite`)
+  }
+  if (!Array.isArray(tasks)) {
+    throw new Error(`${file}: task file has no tasks list; refusing to overwrite`)
+  }
+  return tasks
 }
 
 /**

@@ -224,11 +224,62 @@ describe('store', () => {
     expect(fs.readdirSync(dir)).toEqual(['tasks.json'])
   })
 
-  it('backs up a file that is valid JSON but the wrong shape', () => {
-    fs.writeFileSync(file, JSON.stringify({ version: 1, tasks: {} }))
+  it('refuses to write over a file with an unknown version, and leaves it alone', () => {
+    const text = JSON.stringify({ version: 2, tasks: [{ future: true }] })
+    fs.writeFileSync(file, text)
     expect(() => loadTasks()).toThrow()
+    expect(() => addTask({ title: 'x', category: 'work' })).toThrow(/unknown task file version 2; refusing to overwrite/)
+    expect(fs.readFileSync(file, 'utf8')).toBe(text)
+    expect(fs.readdirSync(dir)).toEqual(['tasks.json'])
+  })
+
+  it('refuses to write over a file whose tasks field is not a list', () => {
+    const text = JSON.stringify({ version: 1, tasks: {} })
+    fs.writeFileSync(file, text)
+    expect(() => addTask({ title: 'x', category: 'work' })).toThrow(/refusing to overwrite/)
+    expect(fs.readFileSync(file, 'utf8')).toBe(text)
+    expect(fs.readdirSync(dir)).toEqual(['tasks.json'])
+  })
+
+  it('backs up a file whose top level is not an object', () => {
+    fs.writeFileSync(file, '[1, 2]')
     addTask({ title: 'fresh', category: 'work' })
     expect(fs.readdirSync(dir).some((f) => f.includes('.corrupt-'))).toBe(true)
+  })
+
+  it('keeps a task with a bad date as an invalid entry, untouched', () => {
+    const bad = {
+      id: 'x1',
+      title: 'bad date',
+      category: 'work',
+      status: 'todo',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: 'soon',
+      deletedAt: null,
+    }
+    fs.writeFileSync(file, JSON.stringify({ version: 1, tasks: [bad] }))
+    expect(loadTasks()).toEqual([])
+    addTask({ title: 'fresh', category: 'work' })
+    expect(loadTasks()).toHaveLength(1)
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).tasks).toContainEqual(bad)
+    expect(fs.readdirSync(dir)).toEqual(['tasks.json'])
+  })
+
+  it('retries when the first rename of the temp file onto the data file fails with EPERM', () => {
+    const real = fs.renameSync
+    let calls = 0
+    // Only the writeAll rename (temp file onto the data file) is failed; no corrupt backup is involved.
+    vi.spyOn(fs, 'renameSync').mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+      if (String(to) === file && String(from).endsWith('.tmp') && calls++ === 0) {
+        throw Object.assign(new Error('perm'), { code: 'EPERM' })
+      }
+      return real(from, to)
+    }) as typeof fs.renameSync)
+    const t = addTask({ title: 'retry', category: 'work' })
+    vi.restoreAllMocks()
+    expect(calls).toBe(2)
+    expect(loadTasks().map((x) => x.id)).toEqual([t.id])
+    expect(fs.readdirSync(dir)).toEqual(['tasks.json'])
   })
 
   it('leaves no temp files behind after writes', () => {
