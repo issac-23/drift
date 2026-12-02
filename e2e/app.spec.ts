@@ -240,6 +240,7 @@ test('Escape cancels a rename, and an empty title does not delete the task', asy
   const row = page.getByTestId('task')
 
   await row.getByText('Keep me as I am').dblclick()
+  await expect(page.getByTestId('edit-title')).toBeFocused()
   await page.keyboard.type('Something else entirely')
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('edit-title')).toHaveCount(0)
@@ -247,6 +248,7 @@ test('Escape cancels a rename, and an empty title does not delete the task', asy
   expect(JSON.parse(fs.readFileSync(dataFile, 'utf8')).tasks[0].title).toBe('Keep me as I am')
 
   await row.getByText('Keep me as I am').dblclick()
+  await expect(page.getByTestId('edit-title')).toBeFocused()
   await page.keyboard.type('   ')
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('edit-title')).toHaveCount(0)
@@ -260,6 +262,7 @@ test('blurring the edit input saves the new title', async () => {
   const page = await app.firstWindow()
   await page.getByTestId('ball').hover()
   await page.getByTestId('task').getByText('Old title').dblclick()
+  await expect(page.getByTestId('edit-title')).toBeFocused()
   await page.keyboard.type('New title')
   await page.getByTestId('panel').locator('h1').click()
   await expect(page.getByTestId('task')).toContainText('New title')
@@ -318,4 +321,27 @@ test('half-typed add-box text survives a tab switch', async () => {
   await expect(page.getByTestId('add-life')).toHaveCount(0)
   await page.getByTestId('tab-todo').click()
   await expect(page.getByTestId('add-life')).toHaveValue('keep me')
+})
+
+test('the orb works from the keyboard: Enter pins the panel, Tab reaches the add boxes', async () => {
+  const page = await app.firstWindow()
+  await page.getByTestId('ball').focus()
+  await expect(page.getByTestId('panel')).toHaveCSS('visibility', 'visible')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('pin')).toHaveAttribute('aria-pressed', 'true')
+  // Tab walks into the panel: pin, tabs, then the add boxes.
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('pin')).toBeFocused()
+  await page.getByTestId('add-work').focus()
+  await expect(page.getByTestId('add-work')).toBeFocused()
+  await expect(page.getByTestId('panel')).toHaveCSS('visibility', 'visible')
+})
+
+test('clicking a tab with the mouse does not hold the panel open', async () => {
+  const page = await app.firstWindow()
+  await page.getByTestId('ball').hover()
+  await expect(page.getByTestId('panel')).toHaveCSS('visibility', 'visible')
+  await page.getByTestId('tab-completed').click()
+  await page.mouse.move(2, 2)
+  await expect(page.getByTestId('panel')).toHaveCSS('visibility', 'hidden', { timeout: 5000 })
 })
