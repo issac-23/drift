@@ -60,11 +60,13 @@ export function useLayout(): Layout | null {
 export type Zone = 'ball' | 'panel' | null
 
 /**
- * True while a title edit input has focus, or a rename failed and its error is showing:
+ * True while a title edit or add-box input has focus, or a rename failed and its error is showing:
  * the panel must neither close nor fade then.
  */
 function isEditing(): boolean {
-  return !!document.activeElement?.matches('[data-edit-input]') || !!document.querySelector('[data-testid="edit-error"]')
+  // hasFocus: after switching apps the input is still activeElement, but nobody is typing in it.
+  const typing = document.hasFocus() && !!document.activeElement?.matches('[data-edit-input]')
+  return typing || !!document.querySelector('[data-testid="edit-error"]')
 }
 
 export interface Shell {
