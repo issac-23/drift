@@ -4,6 +4,7 @@ export type SyncStatus =
   | { state: 'syncing'; at: number | null }
   | { state: 'synced'; at: number }
   | { state: 'offline'; at: number | null }
+  | { state: 'rejected'; at: number | null }
 
 /** Shape check for a status that crossed IPC. */
 export function isSyncStatus(v: unknown): v is SyncStatus {
@@ -17,6 +18,7 @@ export function isSyncStatus(v: unknown): v is SyncStatus {
       return finite
     case 'syncing':
     case 'offline':
+    case 'rejected':
       return finite || s.at === null
     default:
       return false
@@ -32,6 +34,8 @@ export function syncLabel(s: SyncStatus, now: number): string {
       return 'syncing…'
     case 'offline':
       return 'offline, will retry'
+    case 'rejected':
+      return 'key rejected, check sync.json'
     case 'synced': {
       const mins = Math.floor(Math.max(0, now - s.at) / 60_000)
       if (mins < 1) return 'synced just now'

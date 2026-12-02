@@ -119,12 +119,17 @@ function setSyncStatus(s: SyncStatus): void {
   if (win && !win.isDestroyed()) win.webContents.send(CH.syncStatus, s)
 }
 
-/** Start syncing when sync.json is valid; otherwise leave it off. Read once at start. */
+/** Start the sync client; it re-reads sync.json every cycle, so editing or creating the file needs no restart. */
 function startSync(): void {
-  const settings = readSyncSettings(getSyncFile(dataFile))
-  if (!settings) return
+  // sync.json is re-read every cycle: log each distinct message once, not every 30 s.
+  let lastLog = ''
+  const logOnce = (msg: string): void => {
+    if (msg === lastLog) return
+    lastLog = msg
+    console.log(msg)
+  }
   syncClient = createSyncClient({
-    settings,
+    getSettings: () => readSyncSettings(getSyncFile(dataFile), logOnce),
     fetch,
     loadLocal: () => loadTasks({ includeDeleted: true }),
     mergeRemote,

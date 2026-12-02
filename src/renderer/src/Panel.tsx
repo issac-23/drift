@@ -44,6 +44,7 @@ const SYNC_DOT: Record<SyncStatus['state'], string> = {
   syncing: 'bg-muted/60',
   synced: 'bg-school/70',
   offline: 'bg-emails/70',
+  rejected: 'bg-emails',
 }
 
 function SyncDot({ sync }: { sync: { status: SyncStatus; now: number } }): React.JSX.Element {

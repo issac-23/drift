@@ -89,7 +89,8 @@ const ResponseSchema = z.object({
 })
 
 export interface SyncDeps {
-  settings: SyncSettings
+  /** Read at the start of every cycle, so a changed or newly created sync.json takes effect; null means sync is off. */
+  getSettings: () => SyncSettings | null
   fetch: typeof fetch
   /** Every valid local task, soft-deleted included. */
   loadLocal: () => Task[]
@@ -106,6 +107,12 @@ export interface SyncDeps {
   debounceMs?: number
   timeoutMs?: number
   backoffMs?: number[]
+}
+
+class KeyRejectedError extends Error {
+  constructor() {
+    super('server rejected the key (401)')
+  }
 }
 
 export interface SyncClient {
@@ -125,8 +132,6 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   const debounce = deps.debounceMs ?? SYNC_DEBOUNCE_MS
   const timeout = deps.timeoutMs ?? SYNC_TIMEOUT_MS
   const backoff = deps.backoffMs ?? SYNC_BACKOFF_MS
-  const endpoint = tasksEndpoint(deps.settings.url)
-
   let lastOk: number | null = null
   let failures = 0
   let running: Promise<boolean> | null = null
@@ -142,19 +147,27 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
 
   const status = (s: SyncStatus): void => deps.onStatus?.(s)
 
-  async function post(batch: Task[]): Promise<z.infer<typeof ResponseSchema>> {
-    const res = await deps.fetch(endpoint, {
+  async function post(settings: SyncSettings, batch: Task[]): Promise<z.infer<typeof ResponseSchema>> {
+    const res = await deps.fetch(tasksEndpoint(settings.url), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${deps.settings.key}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.key}` },
       body: JSON.stringify({ tasks: batch }),
       signal: AbortSignal.timeout(timeout),
     })
+    if (res.status === 401) throw new KeyRejectedError()
     if (!res.ok) throw new Error(`server answered ${res.status}`)
     return ResponseSchema.parse(await res.json())
   }
 
   async function cycle(): Promise<boolean> {
     try {
+      const settings = deps.getSettings()
+      if (!settings) {
+        failures = 0
+        lastFailure = ''
+        status({ state: 'off' })
+        return false
+      }
       const local = deps.loadLocal()
       const sendable = local.filter((t) => WireTaskSchema.safeParse(t).success)
       const skipped = local.length - sendable.length
@@ -167,7 +180,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       const rejected: string[] = []
       // At least one request, so a device with nothing to send still receives.
       for (let i = 0; i === 0 || i < sendable.length; i += SYNC_BATCH_SIZE) {
-        const reply = await post(sendable.slice(i, i + SYNC_BATCH_SIZE))
+        const reply = await post(settings, sendable.slice(i, i + SYNC_BATCH_SIZE))
         rejected.push(...(reply.rejected ?? []))
         if (deps.mergeRemote(reply.tasks)) changed = true
       }
@@ -193,7 +206,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       // The same failure over and over is logged once.
       if (reason !== lastFailure) log(`sync: failed (${reason}); will retry`)
       lastFailure = reason
-      status({ state: 'offline', at: lastOk })
+      status({ state: err instanceof KeyRejectedError ? 'rejected' : 'offline', at: lastOk })
       return false
     }
   }
