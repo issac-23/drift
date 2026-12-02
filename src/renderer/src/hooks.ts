@@ -74,7 +74,9 @@ function isEditing(): boolean {
 function keyboardFocusHeld(): boolean {
   const el = document.activeElement
   if (!document.hasFocus() || !el) return false
-  return !!el.closest('[data-testid="panel"]') || el.matches('[data-zone="ball"]:focus-visible')
+  // focus-visible: a mouse click also focuses buttons, and must not pin the panel open.
+  if (!el.matches(':focus-visible')) return false
+  return !!el.closest('[data-testid="panel"]') || el.matches('[data-zone="ball"]')
 }
 
 export interface Shell {

@@ -336,3 +336,12 @@ test('the orb works from the keyboard: Enter pins the panel, Tab reaches the add
   await expect(page.getByTestId('add-work')).toBeFocused()
   await expect(page.getByTestId('panel')).toHaveCSS('visibility', 'visible')
 })
+
+test('clicking a tab with the mouse does not hold the panel open', async () => {
+  const page = await app.firstWindow()
+  await page.getByTestId('ball').hover()
+  await expect(page.getByTestId('panel')).toHaveCSS('visibility', 'visible')
+  await page.getByTestId('tab-completed').click()
+  await page.mouse.move(2, 2)
+  await expect(page.getByTestId('panel')).toHaveCSS('visibility', 'hidden', { timeout: 5000 })
+})
