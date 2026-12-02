@@ -60,13 +60,21 @@ export function useLayout(): Layout | null {
 export type Zone = 'ball' | 'panel' | null
 
 /**
- * True while a title edit or add-box input has focus, or a rename failed and its error is showing:
+ * True while a title edit or add-box input has focus, keyboard focus is on the orb or in the panel,
+ * or a rename failed and its error is showing:
  * the panel must neither close nor fade then.
  */
 function isEditing(): boolean {
   // hasFocus: after switching apps the input is still activeElement, but nobody is typing in it.
   const typing = document.hasFocus() && !!document.activeElement?.matches('[data-edit-input]')
-  return typing || !!document.querySelector('[data-testid="edit-error"]')
+  return typing || keyboardFocusHeld() || !!document.querySelector('[data-testid="edit-error"]')
+}
+
+/** Keyboard focus is on the orb or anywhere inside the panel: keep the panel open and awake. */
+function keyboardFocusHeld(): boolean {
+  const el = document.activeElement
+  if (!document.hasFocus() || !el) return false
+  return !!el.closest('[data-testid="panel"]') || el.matches('[data-zone="ball"]:focus-visible')
 }
 
 export interface Shell {
@@ -76,6 +84,8 @@ export interface Shell {
   togglePin: () => void
   /** The ball was clicked (not dragged). */
   ballClicked: () => void
+  /** The orb gained keyboard focus: open the panel. */
+  ballFocused: () => void
   dragStarted: () => void
   dragEnded: () => void
 }
@@ -163,7 +173,7 @@ export function useShell(): Shell {
     window.addEventListener('keydown', onActivity)
     // Leaving an edit input restarts the idle and close clocks that were held back while it had focus.
     const onFocusOut = (e: FocusEvent): void => {
-      if (!(e.target as Element | null)?.matches?.('[data-edit-input]')) return
+      if (!(e.target as Element | null)?.closest?.('[data-edit-input], [data-testid="panel"], [data-zone="ball"]')) return
       touch()
       scheduleClose()
     }
@@ -203,6 +213,11 @@ export function useShell(): Shell {
     ballClicked: () => {
       suppressOpen.current = true
       setPin(!pinnedRef.current)
+    },
+    ballFocused: () => {
+      window.clearTimeout(closeTimer.current)
+      setOpenBoth(true)
+      touch()
     },
     dragStarted: () => {
       dragging.current = true

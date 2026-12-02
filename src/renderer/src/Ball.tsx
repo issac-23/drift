@@ -6,12 +6,13 @@ interface Props {
   rect: Rect
   count: number
   onClick: () => void
+  onFocus: () => void
   onDragStart: () => void
   onDragEnd: () => void
 }
 
 /** The floating orb. Dragging uses pointer events + IPC, never -webkit-app-region. */
-export function Ball({ rect, count, onClick, onDragStart, onDragEnd }: Props): React.JSX.Element {
+export function Ball({ rect, count, onClick, onFocus, onDragStart, onDragEnd }: Props): React.JSX.Element {
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
 
   // End a press, telling main to clear its drag state if a drag was under way.
@@ -27,7 +28,7 @@ export function Ball({ rect, count, onClick, onDragStart, onDragEnd }: Props): R
 
   return (
     <div
-      className="absolute"
+      className="absolute z-10"
       style={{ left: rect.x, top: rect.y, width: BALL_SIZE, height: BALL_SIZE }}
     >
       <button
@@ -66,6 +67,14 @@ export function Ball({ rect, count, onClick, onDragStart, onDragEnd }: Props): R
         }}
         onPointerCancel={() => {
           finish()
+        }}
+        // Enter or Space fires a click with detail 0; pointer clicks are already handled on pointerup.
+        onClick={(e) => {
+          if (e.detail === 0) onClick()
+        }}
+        // Only keyboard focus: a pointer press focuses the button too, and hover already opens the panel.
+        onFocus={(e) => {
+          if (e.currentTarget.matches(':focus-visible')) onFocus()
         }}
       >
         {/* The float animation lives on the orb, so the button itself holds still. */}

@@ -21,6 +21,15 @@ export default function App(): React.JSX.Element | null {
         transition: `opacity ${FADE_TRANSITION_MS}ms ease-in-out`,
       }}
     >
+      {/* The orb comes first in the DOM so Tab goes from it into the panel. */}
+      <Ball
+        rect={layout.ball}
+        count={openCount}
+        onClick={shell.ballClicked}
+        onFocus={shell.ballFocused}
+        onDragStart={shell.dragStarted}
+        onDragEnd={shell.dragEnded}
+      />
       <Panel
         rect={layout.panel}
         side={layout.side}
@@ -30,13 +39,6 @@ export default function App(): React.JSX.Element | null {
         tasks={tasks}
         sync={sync}
         onTogglePin={shell.togglePin}
-      />
-      <Ball
-        rect={layout.ball}
-        count={openCount}
-        onClick={shell.ballClicked}
-        onDragStart={shell.dragStarted}
-        onDragEnd={shell.dragEnded}
       />
     </div>
   )
