@@ -81,6 +81,13 @@ describe('mergeRemote', () => {
     expect(loadTasks().map((t) => t.title).sort()).toEqual(['local', 'new'])
   })
 
+  it('does not add a remote copy of an id that an invalid local entry already holds', () => {
+    const damaged = { id: task().id, title: 'x', category: 'nope' }
+    put([damaged])
+    expect(mergeRemote([task({ title: 'remote' })])).toBe(false)
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).tasks).toEqual([damaged])
+  })
+
   it('does not write the file when nothing changes', () => {
     put([task()])
     const old = new Date('2020-01-01T00:00:00Z')

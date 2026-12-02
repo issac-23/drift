@@ -274,13 +274,13 @@ export function withFileLock<T>(
  * Under the lock: re-read the file, apply the change to the fresh copy, write it back.
  * `writeIf` can say the change was a no-op (given fn's result), which skips the write.
  */
-function mutate<T>(fn: (tasks: Task[]) => T, writeIf: (result: T) => boolean = () => true): T {
+function mutate<T>(fn: (tasks: Task[], invalid: unknown[]) => T, writeIf: (result: T) => boolean = () => true): T {
   const file = getDataFile()
   for (let attempt = 0; ; attempt++) {
     try {
       return withFileLock(file, (assertHeld) => {
         const { tasks, invalid } = readAll(file, true)
-        const result = fn(tasks)
+        const result = fn(tasks, invalid)
         // If another process took the lock over meanwhile, don't write alongside it: start again.
         if (!writeIf(result)) return result
         assertHeld()
@@ -295,7 +295,7 @@ function mutate<T>(fn: (tasks: Task[]) => T, writeIf: (result: T) => boolean = (
 
 function cleanTitle(title: unknown): string {
   if (typeof title !== 'string') throw new Error('title must be a string')
-  const t = title.trim()
+  const t = title.replace(/[\r\n]+/g, ' ').trim()
   if (!t) throw new Error('title must not be empty')
   if (t.length > MAX_TITLE) throw new Error(`title must be at most ${MAX_TITLE} characters`)
   return t
@@ -363,8 +363,10 @@ export function setStatus(id: string, status: Status): Task | null {
  */
 export function mergeRemote(remote: unknown[]): boolean {
   return mutate(
-    (tasks) => {
+    (tasks, invalid) => {
       const byId = new Map(tasks.map((t) => [t.id, t]))
+      // An invalid local entry still owns its id: don't add a second copy beside it.
+      const damaged = new Set(invalid.map((e) => (e as { id?: unknown } | null)?.id))
       let changed = false
       for (const entry of remote) {
         const parsed = TaskSchema.safeParse(normaliseTask(entry))
@@ -372,6 +374,7 @@ export function mergeRemote(remote: unknown[]): boolean {
         const incoming = parsed.data
         const local = byId.get(incoming.id)
         if (!local) {
+          if (damaged.has(incoming.id)) continue
           tasks.push(incoming)
           byId.set(incoming.id, incoming)
           changed = true

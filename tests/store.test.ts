@@ -56,6 +56,12 @@ describe('store', () => {
     expect(onDisk.tasks[0]).toEqual(t)
   })
 
+  it('collapses line breaks in a title to one space, on add and on update', () => {
+    const t = addTask({ title: ' a\r\nb\nc ', category: 'work' })
+    expect(t.title).toBe('a b c')
+    expect(updateTask(t.id, { title: 'x\ny' })?.title).toBe('x y')
+  })
+
   it('accepts an initial status', () => {
     expect(addTask({ title: 'a', category: 'life', status: 'pending' }).status).toBe('pending')
   })

@@ -52,6 +52,11 @@ describe('drift MCP connector', () => {
     expect(add?.description).toMatch(/category/i)
   })
 
+  it('stores a title with a line break on one line', async () => {
+    await call('add_task', { title: 'a\nb', category: 'work' })
+    expect(tasks()[0].title).toBe('a b')
+  })
+
   it('adds, lists and updates a task, and the file reflects it', async () => {
     const added = await call('add_task', { title: '  Book Friday dinner ', category: 'life' })
     expect(added.isError).toBe(false)
