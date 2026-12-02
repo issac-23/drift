@@ -113,12 +113,14 @@ describe('visibility', () => {
     expect(visible()).toBe(false)
   })
 
-  it('second instance shows a window hidden by both the user and fullscreen', () => {
+  it('second instance during fullscreen clears user hiding but stays hidden until fullscreen ends', () => {
     const { v, visible } = setup()
     v.apply()
     v.trayToggle()
     v.fullscreen(true)
     v.secondInstance()
+    expect(visible()).toBe(false)
+    v.fullscreen(false)
     expect(visible()).toBe(true)
   })
 

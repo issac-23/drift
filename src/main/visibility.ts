@@ -12,7 +12,7 @@ export interface Visibility {
   fullscreen(on: boolean): void
   /** Tray "Reload" always brings the window back unless a fullscreen app is in front. */
   reload(): void
-  /** Starting drift again shows a window the user hid. */
+  /** Starting drift again shows a window the user hid, unless a fullscreen app is in front. */
   secondInstance(): void
   /** Bring the window in line with the flags (on ready-to-show). */
   apply(): void
@@ -50,8 +50,10 @@ export function createVisibility(win: VisibilityWindow): Visibility {
       userHidden = false
       apply()
     },
+    // Clears only the user's reason, so a fullscreen app in front keeps the window hidden.
     secondInstance() {
-      if (userHidden) trayToggle()
+      userHidden = false
+      apply()
     },
     apply,
   }
