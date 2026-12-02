@@ -122,6 +122,8 @@ function pushTasks(force = false, attempt = 0): void {
 }
 
 function setSyncStatus(s: SyncStatus): void {
+  // The brief "syncing" between two good cycles isn't worth a panel redraw.
+  if (s.state === 'syncing' && syncStatus.state === 'synced') return
   syncStatus = s
   const json = JSON.stringify(s)
   if (json === lastStatusJson) return
