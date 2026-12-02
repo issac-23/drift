@@ -64,7 +64,9 @@ export type Zone = 'ball' | 'panel' | null
  * the panel must neither close nor fade then.
  */
 function isEditing(): boolean {
-  return !!document.activeElement?.matches('[data-edit-input]') || !!document.querySelector('[data-testid="edit-error"]')
+  // hasFocus: after switching apps the input is still activeElement, but nobody is typing in it.
+  const typing = document.hasFocus() && !!document.activeElement?.matches('[data-edit-input]')
+  return typing || !!document.querySelector('[data-testid="edit-error"]')
 }
 
 export interface Shell {
