@@ -13,6 +13,9 @@ let dataFile: string
 test.beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drift-e2e-'))
   dataFile = path.join(dir, 'tasks.json')
+  // Open the test window in the top-left corner, away from where the real pointer usually
+  // rests: if Windows reports the real cursor over the window, it cancels the test's hover.
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ ball: { x: 0, y: 0 } }))
   app = await electron.launch({
     args: [path.join(__dirname, '..')],
     env: { ...process.env, DRIFT_DATA_FILE: dataFile, DRIFT_SYNC_FILE: path.join(dir, 'sync.json') },
@@ -290,4 +293,29 @@ test('the panel stays open and awake while a title is being edited', async () =>
   await expect(page.getByTestId('panel')).toHaveCSS('opacity', '1')
   await expect(page.getByTestId('shell')).toHaveCSS('opacity', '1')
   await expect(page.getByTestId('edit-title')).toBeFocused()
+})
+
+test('the panel stays open and awake while text is typed in an add box', async () => {
+  const page = await app.firstWindow()
+  await page.getByTestId('ball').hover()
+  await page.getByTestId('add-work').click()
+  await expect(page.getByTestId('add-work')).toBeFocused()
+  await page.keyboard.type('half a thought')
+  await page.mouse.move(2, 2)
+  await page.waitForTimeout(4500)
+  await expect(page.getByTestId('panel')).toHaveCSS('opacity', '1')
+  await expect(page.getByTestId('shell')).toHaveCSS('opacity', '1')
+  await expect(page.getByTestId('add-work')).toBeFocused()
+})
+
+test('half-typed add-box text survives a tab switch', async () => {
+  const page = await app.firstWindow()
+  await page.getByTestId('ball').hover()
+  await page.getByTestId('add-life').click()
+  await expect(page.getByTestId('add-life')).toBeFocused()
+  await page.keyboard.type('keep me')
+  await page.getByTestId('tab-completed').click()
+  await expect(page.getByTestId('add-life')).toHaveCount(0)
+  await page.getByTestId('tab-todo').click()
+  await expect(page.getByTestId('add-life')).toHaveValue('keep me')
 })

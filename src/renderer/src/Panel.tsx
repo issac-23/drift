@@ -61,8 +61,15 @@ function SyncDot({ sync }: { sync: { status: SyncStatus; now: number } }): React
   )
 }
 
-function AddBox({ category }: { category: Category }): React.JSX.Element {
-  const [value, setValue] = useState('')
+function AddBox({
+  category,
+  value,
+  setValue,
+}: {
+  category: Category
+  value: string
+  setValue: (update: string | ((current: string) => string)) => void
+}): React.JSX.Element {
   const [error, setError] = useState(false)
   const submit = async (): Promise<void> => {
     const title = value.trim()
@@ -81,6 +88,7 @@ function AddBox({ category }: { category: Category }): React.JSX.Element {
     <>
     <input
       data-testid={`add-${category}`}
+      data-edit-input
       value={value}
       maxLength={MAX_TITLE_LENGTH}
       placeholder="add new item"
@@ -107,6 +115,8 @@ function AddBox({ category }: { category: Category }): React.JSX.Element {
 
 export function Panel({ rect, side, open, faded, pinned, tasks, sync, onTogglePin }: Props): React.JSX.Element {
   const [tab, setTab] = useState<Status>('todo')
+  // Held here, not in AddBox, so half-typed text survives a tab switch.
+  const [drafts, setDrafts] = useState<Record<Category, string>>({ school: '', emails: '', work: '', life: '' })
 
   const counts = useMemo(() => {
     const c: Record<Status, number> = { todo: 0, pending: 0, completed: 0, cancelled: 0 }
@@ -219,7 +229,13 @@ export function Panel({ rect, side, open, faded, pinned, tasks, sync, onTogglePi
                 {tab === 'todo' && rows.length === 0 && (
                   <p className="m-0 px-2 pb-0.5 text-[12px] italic text-muted/60">nothing here yet</p>
                 )}
-                {tab === 'todo' && <AddBox category={cat} />}
+                {tab === 'todo' && <AddBox
+                    category={cat}
+                    value={drafts[cat]}
+                    setValue={(u) =>
+                      setDrafts((d) => ({ ...d, [cat]: typeof u === 'function' ? u(d[cat]) : u }))
+                    }
+                  />}
               </div>
             )
           })
