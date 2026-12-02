@@ -3,7 +3,6 @@ import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, Tray } from 'el
 import {
   BALL_SIZE,
   DEFAULT_MARGIN,
-  MAX_TITLE_LENGTH,
   POSITION_SAVE_DEBOUNCE_MS,
   RENDERER_CRASH_WINDOW_MS,
   RENDERER_MAX_RELOADS,
@@ -16,8 +15,10 @@ import {
 import { CH } from '../shared/ipc'
 import { clampBall, computeLayout } from '../shared/layout'
 import type { Layout, Point, Rect } from '../shared/layout'
-import { addTask, CATEGORIES, deleteTask, getDataFile, loadTasks, mergeRemote, setStatus, STATUSES, updateTask } from '../shared/store'
-import type { Category, Status, Task } from '../shared/types'
+import { addTask, deleteTask, getDataFile, loadTasks, mergeRemote, setStatus, updateTask } from '../shared/store'
+import { runTaskOp, TASK_OPS } from '../shared/task-ops'
+import type { TaskOpHandlers, TaskOpName } from '../shared/task-ops'
+import type { Task } from '../shared/types'
 import { readSettings, writeSettings } from './settings'
 import { startFullscreenWatcher } from './fullscreen'
 import { watchDataFile } from './watcher'
@@ -299,11 +300,6 @@ function createTray(): void {
 const fromWindow = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
   !!win && e.sender === win.webContents
 
-const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 100
-const isCategory = (v: unknown): v is Category =>
-  typeof v === 'string' && (CATEGORIES as readonly string[]).includes(v)
-const isStatus = (v: unknown): v is Status =>
-  typeof v === 'string' && (STATUSES as readonly string[]).includes(v)
 const isDelta = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 100000
 
@@ -312,47 +308,14 @@ function registerIpc(): void {
   ipcMain.handle(CH.getSyncStatus, (e): SyncStatus => (fromWindow(e) ? syncStatus : { state: 'off' }))
   ipcMain.handle(CH.getLayout, (e) => (fromWindow(e) ? layout : null))
 
-  ipcMain.handle(CH.addTask, (e, input: unknown) => {
-    if (!fromWindow(e)) return
-    const i = input as { title?: unknown; category?: unknown } | null
-    if (!i || typeof i.title !== 'string' || !isCategory(i.category)) throw new Error('invalid task')
-    addTask({ title: i.title, category: i.category })
-    pushTasks()
-  })
-  ipcMain.handle(CH.setStatus, (e, id: unknown, status: unknown) => {
-    if (!fromWindow(e)) return
-    if (!isId(id) || !isStatus(status)) throw new Error('invalid status change')
-    setStatus(id, status)
-    pushTasks()
-  })
-  ipcMain.handle(CH.updateTask, (e, id: unknown, patch: unknown) => {
-    if (!fromWindow(e)) return
-    if (!isId(id) || typeof patch !== 'object' || patch === null || Array.isArray(patch)) {
-      throw new Error('invalid update')
-    }
-    const keys = Object.keys(patch)
-    if (keys.length === 0 || keys.some((k) => k !== 'title' && k !== 'category')) throw new Error('invalid update')
-    const p = patch as { title?: unknown; category?: unknown }
-    const next: { title?: string; category?: Category } = {}
-    if ('title' in p) {
-      if (typeof p.title !== 'string' || !p.title.trim() || p.title.trim().length > MAX_TITLE_LENGTH) {
-        throw new Error('invalid title')
-      }
-      next.title = p.title
-    }
-    if ('category' in p) {
-      if (!isCategory(p.category)) throw new Error('invalid category')
-      next.category = p.category
-    }
-    if (!updateTask(id, next)) throw new Error('task not found')
-    pushTasks()
-  })
-  ipcMain.handle(CH.deleteTask, (e, id: unknown) => {
-    if (!fromWindow(e)) return
-    if (!isId(id)) throw new Error('invalid id')
-    deleteTask(id)
-    pushTasks()
-  })
+  const taskHandlers: TaskOpHandlers = { addTask, setStatus, updateTask, deleteTask }
+  for (const name of Object.keys(TASK_OPS) as TaskOpName[]) {
+    ipcMain.handle(TASK_OPS[name].channel, (e, ...args: unknown[]) => {
+      if (!fromWindow(e)) return
+      runTaskOp(name, args, taskHandlers)
+      pushTasks()
+    })
+  }
 
   ipcMain.on(CH.ignoreMouse, (e, ignore: unknown) => {
     if (!fromWindow(e) || typeof ignore !== 'boolean') return
