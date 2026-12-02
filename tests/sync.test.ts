@@ -88,6 +88,8 @@ describe('sync status helpers', () => {
     expect(syncLabel({ state: 'synced', at: 0 }, 2 * min + 5)).toBe('synced 2 min ago')
     expect(syncLabel({ state: 'offline', at: null }, 0)).toBe('offline, will retry')
     expect(syncLabel({ state: 'off' }, 0)).toBe('sync off')
+    expect(isSyncStatus({ state: 'rejected', at: null })).toBe(true)
+    expect(syncLabel({ state: 'rejected', at: null }, 0)).toBe('key rejected, check sync.json')
   })
 })
 
@@ -147,7 +149,7 @@ function withFile<T>(file: string, fn: () => T): T {
 function device(name: string, url: string, log: (m: string) => void = () => {}): { file: string; client: SyncClient } {
   const file = path.join(dir, `${name}.json`)
   const client = createSyncClient({
-    settings: { url, key: TEST_KEY },
+    getSettings: () => ({ url, key: TEST_KEY }),
     fetch,
     loadLocal: () => withFile(file, () => loadTasks({ includeDeleted: true })),
     mergeRemote: (remote) => withFile(file, () => mergeRemote(remote)),
@@ -264,7 +266,7 @@ describe('two devices through a server', () => {
 })
 
 describe('sync client behaviour', () => {
-  const base = { settings: { url: 'https://example.test', key: TEST_KEY }, log: () => {} }
+  const base = { getSettings: () => ({ url: 'https://example.test', key: TEST_KEY }), log: () => {} }
 
   it('goes offline on failure, keeps local data, and recovers', async () => {
     const statuses: SyncStatus[] = []
@@ -288,6 +290,50 @@ describe('sync client behaviour', () => {
     expect(await client.syncNow()).toBe(true)
     expect(statuses.at(-1)?.state).toBe('synced')
     expect(read(file)).toHaveLength(2)
+  })
+
+  it('reports a 401 as rejected, then recovers once the settings carry a new key', async () => {
+    const statuses: SyncStatus[] = []
+    let key = 'old-key'
+    const client = createSyncClient({
+      ...base,
+      getSettings: () => ({ url: 'https://example.test', key }),
+      fetch: (async (_u: unknown, init?: RequestInit) =>
+        new Headers(init?.headers).get('authorization') === `Bearer ${TEST_KEY}`
+          ? new Response(JSON.stringify({ tasks: [] }), { status: 200 })
+          : new Response('no', { status: 401 })) as typeof fetch,
+      loadLocal: () => [],
+      mergeRemote: () => false,
+      onStatus: (s) => statuses.push(s),
+    })
+    expect(await client.syncNow()).toBe(false)
+    expect(statuses.at(-1)).toEqual({ state: 'rejected', at: null })
+    key = TEST_KEY
+    expect(await client.syncNow()).toBe(true)
+    expect(statuses.at(-1)?.state).toBe('synced')
+  })
+
+  it('stays off while there are no settings and starts once they appear', async () => {
+    const statuses: SyncStatus[] = []
+    let settings: { url: string; key: string } | null = null
+    let calls = 0
+    const client = createSyncClient({
+      ...base,
+      getSettings: () => settings,
+      fetch: (async () => {
+        calls++
+        return new Response(JSON.stringify({ tasks: [] }), { status: 200 })
+      }) as typeof fetch,
+      loadLocal: () => [],
+      mergeRemote: () => false,
+      onStatus: (s) => statuses.push(s),
+    })
+    expect(await client.syncNow()).toBe(false)
+    expect(statuses.at(-1)).toEqual({ state: 'off' })
+    expect(calls).toBe(0)
+    settings = { url: 'https://example.test', key: TEST_KEY }
+    expect(await client.syncNow()).toBe(true)
+    expect(statuses.at(-1)?.state).toBe('synced')
   })
 
   it('never runs two cycles at once and follows up on a change that arrived mid-cycle', async () => {

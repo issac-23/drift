@@ -103,7 +103,7 @@ Create `%USERPROFILE%\.drift\sync.json` (beside `tasks.json`):
 
 `url` is the address of your tend deployment (https; plain http only for a server on this machine). `key` is this laptop's own key, taken from your own key file for the sync API (the one you generated when setting up tend's `DRIFT_SYNC_KEYS`). Never commit either value; this repository is public.
 
-Restart drift after creating or changing the file. Without a valid file, sync stays off and drift behaves exactly as before; it says so once in the console log and never prints the key.
+drift re-reads the file every cycle (within about 30 s, or up to 5 minutes after a rejected key while it backs off), so creating it or changing the key needs no restart. Without a valid file, sync stays off and drift behaves exactly as before; it says so once in the console log and never prints the key. If the server refuses the key, the dot turns to "key rejected, check sync.json" and drift keeps retrying with whatever the file says next.
 
 How it works: drift sends its tasks (deleted ones included) when it starts, a moment after you change the list, and every 30 seconds, then folds in whatever the phone changed. For each task the newer `updatedAt` wins, and a delete is just another edit. The local file is the queue while offline: failed attempts retry after 30 s, 1 min, 2 min, then every 5 min. A small dot beside the title shows the state (hover for "synced 2 min ago", "offline, will retry" or "sync off"). A task dated more than 5 minutes ahead of the server clock is refused by the server and logged once.
 
