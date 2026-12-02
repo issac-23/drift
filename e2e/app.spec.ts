@@ -13,6 +13,9 @@ let dataFile: string
 test.beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drift-e2e-'))
   dataFile = path.join(dir, 'tasks.json')
+  // Open the test window in the top-left corner, away from where the real pointer usually
+  // rests: if Windows reports the real cursor over the window, it cancels the test's hover.
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ ball: { x: 0, y: 0 } }))
   app = await electron.launch({
     args: [path.join(__dirname, '..')],
     env: { ...process.env, DRIFT_DATA_FILE: dataFile, DRIFT_SYNC_FILE: path.join(dir, 'sync.json') },
