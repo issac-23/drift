@@ -292,6 +292,21 @@ describe('sync client behaviour', () => {
     expect(read(file)).toHaveLength(2)
   })
 
+  it('retries a momentary local read error instead of counting a failure', async () => {
+    let reads = 0
+    const client = createSyncClient({
+      ...base,
+      fetch: (async () => new Response(JSON.stringify({ tasks: [] }), { status: 200 })) as typeof fetch,
+      loadLocal: () => {
+        if (reads++ === 0) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+        return []
+      },
+      mergeRemote: () => false,
+    })
+    expect(await client.syncNow()).toBe(true)
+    expect(reads).toBe(2)
+  })
+
   it('reports a 401 as rejected, then recovers once the settings carry a new key', async () => {
     const statuses: SyncStatus[] = []
     let key = 'old-key'

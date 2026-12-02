@@ -9,6 +9,7 @@ import {
   SYNC_BATCH_SIZE,
   SYNC_DEBOUNCE_MS,
   SYNC_INTERVAL_MS,
+  SYNC_LOCAL_READ_RETRY_MS,
   SYNC_TIMEOUT_MS,
 } from '../shared/config'
 import type { SyncStatus } from '../shared/sync-status'
@@ -168,7 +169,17 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         status({ state: 'off' })
         return false
       }
-      const local = deps.loadLocal()
+      let local: Task[]
+      for (let attempt = 0; ; attempt++) {
+        try {
+          local = deps.loadLocal()
+          break
+        } catch (err) {
+          const wait = SYNC_LOCAL_READ_RETRY_MS[attempt]
+          if (wait === undefined) throw err
+          await new Promise((r) => setTimeout(r, wait))
+        }
+      }
       const sendable = local.filter((t) => WireTaskSchema.safeParse(t).success)
       const skipped = local.length - sendable.length
       if (skipped > 0 && skipped !== loggedSkipped) {
