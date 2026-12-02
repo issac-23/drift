@@ -122,7 +122,7 @@ describe('visibility', () => {
     expect(visible()).toBe(true)
   })
 
-  it('never does anything but show and hide (no focus call exists on the adapter)', () => {
+  it('only ever calls show or hide on the window (the no-focus rule is showInactive in index.ts, covered by e2e)', () => {
     const { v, calls } = setup()
     v.apply()
     v.trayToggle()
