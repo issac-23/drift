@@ -125,6 +125,20 @@ function readAll(file: string, forWrite = false): Loaded {
   return { tasks, invalid }
 }
 
+/** Rename, retrying: Windows can refuse briefly while another process (a watcher) has the file open. */
+export function renameWithRetry(from: string, to: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(from, to)
+      return
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (attempt >= 8 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw err
+      sleepSync(25 * (attempt + 1))
+    }
+  }
+}
+
 /** Write to a temp file in the same folder, then rename over the original. */
 function writeAll(file: string, tasks: Task[], invalid: unknown[]): void {
   const dir = path.dirname(file)
@@ -133,17 +147,7 @@ function writeAll(file: string, tasks: Task[], invalid: unknown[]): void {
   const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${randomUUID()}.tmp`)
   try {
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8')
-    // Windows can refuse the rename briefly while another process (a watcher) has the file open.
-    for (let attempt = 0; ; attempt++) {
-      try {
-        fs.renameSync(tmp, file)
-        return
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code
-        if (attempt >= 8 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) throw err
-        sleepSync(25 * (attempt + 1))
-      }
-    }
+    renameWithRetry(tmp, file)
   } catch (err) {
     try {
       fs.rmSync(tmp, { force: true })
