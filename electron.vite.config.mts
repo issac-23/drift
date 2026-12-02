@@ -17,8 +17,7 @@ const csp = {
 
 export default defineConfig({
   main: {},
-  // The preload runs sandboxed and cannot require packages, so zod (used by task-ops) is bundled in.
-  preload: { build: { externalizeDeps: { exclude: ['zod'] } } },
+  preload: {},
   renderer: {
     plugins: [react(), csp],
     css: {

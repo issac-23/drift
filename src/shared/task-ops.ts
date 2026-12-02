@@ -6,6 +6,7 @@
 import { z } from 'zod'
 import { MAX_TITLE_LENGTH } from './config'
 import { CATEGORIES, STATUSES } from './types'
+import { TASK_CHANNELS } from './task-channels'
 
 const id = z.string().min(1).max(100)
 const category = z.enum(CATEGORIES)
@@ -18,11 +19,11 @@ const patch = z
   .refine((p) => p.title !== undefined || p.category !== undefined, 'empty update')
 
 export const TASK_OPS = {
-  addTask: { channel: 'tasks:add', args: z.tuple([z.strictObject({ title, category })]) },
-  setStatus: { channel: 'tasks:set-status', args: z.tuple([id, status]) },
-  updateTask: { channel: 'tasks:update', args: z.tuple([id, patch]) },
-  deleteTask: { channel: 'tasks:delete', args: z.tuple([id]) },
-} as const
+  addTask: { channel: TASK_CHANNELS.addTask, args: z.tuple([z.strictObject({ title, category })]) },
+  setStatus: { channel: TASK_CHANNELS.setStatus, args: z.tuple([id, status]) },
+  updateTask: { channel: TASK_CHANNELS.updateTask, args: z.tuple([id, patch]) },
+  deleteTask: { channel: TASK_CHANNELS.deleteTask, args: z.tuple([id]) },
+} as const satisfies Record<keyof typeof TASK_CHANNELS, { channel: string; args: z.ZodType }>
 
 export type TaskOpName = keyof typeof TASK_OPS
 type Args<K extends TaskOpName> = (typeof TASK_OPS)[K]['args']

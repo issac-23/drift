@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { CH } from '../shared/ipc'
 import type { DriftApi } from '../shared/ipc'
-import { TASK_OPS } from '../shared/task-ops'
+import { TASK_CHANNELS } from '../shared/task-channels'
 import type { TaskOpMethods } from '../shared/task-ops'
 
 function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
@@ -13,7 +13,7 @@ function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
 }
 
 const taskOps = Object.fromEntries(
-  Object.entries(TASK_OPS).map(([name, op]) => [name, (...args: unknown[]) => ipcRenderer.invoke(op.channel, ...args)]),
+  Object.entries(TASK_CHANNELS).map(([name, channel]) => [name, (...args: unknown[]) => ipcRenderer.invoke(channel, ...args)]),
 ) as TaskOpMethods
 
 const api: DriftApi = {
