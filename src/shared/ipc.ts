@@ -1,15 +1,12 @@
-import type { Category, Status, Task } from './types'
+import type { Task } from './types'
 import type { Layout } from './layout'
 import type { SyncStatus } from './sync-status'
+import type { TaskOpMethods } from './task-ops'
 
-/** The typed bridge the preload script exposes to the renderer as window.drift. */
-export interface DriftApi {
+/** The typed bridge the preload script exposes to the renderer as window.drift. The task operations come from TASK_OPS. */
+export interface DriftApi extends TaskOpMethods {
   getTasks(): Promise<Task[]>
   onTasks(cb: (tasks: Task[]) => void): () => void
-  addTask(input: { title: string; category: Category }): Promise<void>
-  setStatus(id: string, status: Status): Promise<void>
-  deleteTask(id: string): Promise<void>
-  updateTask(id: string, patch: { title?: string; category?: Category }): Promise<void>
   /** Let mouse events pass through the window (true) or be caught by it (false). */
   setIgnoreMouse(ignore: boolean): void
   getSyncStatus(): Promise<SyncStatus>
@@ -24,10 +21,6 @@ export interface DriftApi {
 export const CH = {
   getTasks: 'tasks:get',
   tasks: 'tasks:changed',
-  addTask: 'tasks:add',
-  setStatus: 'tasks:set-status',
-  deleteTask: 'tasks:delete',
-  updateTask: 'tasks:update',
   ignoreMouse: 'window:ignore-mouse',
   getSyncStatus: 'sync:get-status',
   syncStatus: 'sync:status',

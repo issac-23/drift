@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { CH } from '../shared/ipc'
 import type { DriftApi } from '../shared/ipc'
+import { TASK_OPS } from '../shared/task-ops'
+import type { TaskOpMethods } from '../shared/task-ops'
 
 function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
   const handler = (_e: Electron.IpcRendererEvent, value: T): void => cb(value)
@@ -10,13 +12,14 @@ function subscribe<T>(channel: string, cb: (value: T) => void): () => void {
   }
 }
 
+const taskOps = Object.fromEntries(
+  Object.entries(TASK_OPS).map(([name, op]) => [name, (...args: unknown[]) => ipcRenderer.invoke(op.channel, ...args)]),
+) as TaskOpMethods
+
 const api: DriftApi = {
+  ...taskOps,
   getTasks: () => ipcRenderer.invoke(CH.getTasks),
   onTasks: (cb) => subscribe(CH.tasks, cb),
-  addTask: (input) => ipcRenderer.invoke(CH.addTask, input),
-  setStatus: (id, status) => ipcRenderer.invoke(CH.setStatus, id, status),
-  deleteTask: (id) => ipcRenderer.invoke(CH.deleteTask, id),
-  updateTask: (id, patch) => ipcRenderer.invoke(CH.updateTask, id, patch),
   setIgnoreMouse: (ignore) => ipcRenderer.send(CH.ignoreMouse, ignore),
   getSyncStatus: () => ipcRenderer.invoke(CH.getSyncStatus),
   onSyncStatus: (cb) => subscribe(CH.syncStatus, cb),
