@@ -66,3 +66,5 @@ export const SYNC_BACKOFF_MS = [30_000, 60_000, 120_000, 300_000]
 export const SYNC_BATCH_SIZE = 500
 // How often the panel re-words "synced N min ago".
 export const SYNC_LABEL_TICK_MS = 30_000
+// Waits before re-reading the local file when another process holds it for a moment (EBUSY/EPERM).
+export const SYNC_LOCAL_READ_RETRY_MS = [100, 300, 700]

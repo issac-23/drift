@@ -89,11 +89,17 @@ function scheduleSave(): void {
   saveTimer = setTimeout(() => writeSettings(settingsFile, { ball }), POSITION_SAVE_DEBOUNCE_MS)
 }
 
+let lastReadError = ''
+let lastStatusJson = ''
+
 /** Read the list; on a transient read error (EBUSY/EPERM from a scanner or sync client) keep the last good one. */
 function readTasksSafe(): Task[] | null {
   try {
     return loadTasks()
-  } catch {
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (msg !== lastReadError) console.error(`could not read tasks: ${msg}`)
+    lastReadError = msg
     return null
   }
 }
@@ -107,6 +113,7 @@ function pushTasks(force = false, attempt = 0): void {
     if (delay !== undefined) retryTimer = setTimeout(() => pushTasks(force, attempt + 1), delay)
     return
   }
+  lastReadError = ''
   lastTasks = tasks
   const json = JSON.stringify(tasks)
   if (!force && json === lastTasksJson) return
@@ -115,7 +122,12 @@ function pushTasks(force = false, attempt = 0): void {
 }
 
 function setSyncStatus(s: SyncStatus): void {
+  // The brief "syncing" between two good cycles isn't worth a panel redraw.
+  if (s.state === 'syncing' && syncStatus.state === 'synced') return
   syncStatus = s
+  const json = JSON.stringify(s)
+  if (json === lastStatusJson) return
+  lastStatusJson = json
   if (win && !win.isDestroyed()) win.webContents.send(CH.syncStatus, s)
 }
 
@@ -396,6 +408,10 @@ if (!app.requestSingleInstanceLock()) {
 
   // The tray is the only way out, so closing every window must not quit.
   app.on('will-quit', () => {
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      writeSettings(settingsFile, { ball })
+    }
     stopFullscreenWatch?.()
     syncClient?.stop()
   })
