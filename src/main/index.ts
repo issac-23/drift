@@ -171,8 +171,6 @@ function startSync(): void {
     fetch,
     loadLocal: () => loadTasks({ includeDeleted: true }),
     mergeRemote,
-    // The watcher would also notice the merge write; pushing now just makes it immediate.
-    onMerged: () => pushTasks(),
     onStatus: setSyncStatus,
     fileStamp: () => statStamp(dataFile),
   })
@@ -305,8 +303,8 @@ function registerIpc(): void {
   for (const name of Object.keys(TASK_OPS) as TaskOpName[]) {
     ipcMain.handle(TASK_OPS[name].channel, (e, ...args: unknown[]) => {
       if (!fromWindow(e)) return
+      // The file watcher pushes the new list to the panel; it is the one "tasks changed" path.
       runTaskOp(name, args, taskHandlers)
-      pushTasks()
     })
   }
 
