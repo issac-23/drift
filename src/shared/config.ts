@@ -54,8 +54,10 @@ export const FULLSCREEN_POLL_MS = 1000
 export const FULLSCREEN_TOLERANCE_PX = 2
 
 // Sync with the tend API (see src/main/sync.ts).
-// Steady-state gap between sync cycles.
-export const SYNC_INTERVAL_MS = 30_000
+// Gap between sync cycles while the panel is open, so phone edits show up while you look.
+export const SYNC_INTERVAL_OPEN_MS = 5_000
+// Gap between sync cycles while the panel is closed or the window hidden; keeps the daily request count low.
+export const SYNC_INTERVAL_CLOSED_MS = 60_000
 // Wait after a local file change before syncing, so a burst of edits is one request.
 export const SYNC_DEBOUNCE_MS = 1500
 // A request that takes longer than this counts as a failure.

@@ -16,6 +16,8 @@ export interface DriftApi extends TaskOpMethods {
   dragStart(): void
   dragMove(dx: number, dy: number): void
   dragEnd(): void
+  /** The panel opened or closed, so main can sync often only while it is open. */
+  setPanelOpen(open: boolean): void
 }
 
 export const CH = {
@@ -29,4 +31,5 @@ export const CH = {
   dragStart: 'window:drag-start',
   dragMove: 'window:drag-move',
   dragEnd: 'window:drag-end',
+  panelOpen: 'window:panel-open',
 } as const

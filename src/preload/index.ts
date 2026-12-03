@@ -28,6 +28,7 @@ const api: DriftApi = {
   dragStart: () => ipcRenderer.send(CH.dragStart),
   dragMove: (dx, dy) => ipcRenderer.send(CH.dragMove, dx, dy),
   dragEnd: () => ipcRenderer.send(CH.dragEnd),
+  setPanelOpen: (open) => ipcRenderer.send(CH.panelOpen, open),
 }
 
 contextBridge.exposeInMainWorld('drift', api)
