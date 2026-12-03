@@ -289,11 +289,12 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       active = next
       // A cycle in flight reschedules itself with the new interval when it ends.
       if (!scheduling || closed || running) return
+      // While backing off, opening or closing the panel leaves the retry where it is.
+      if (failures > 0) return
       if (active) {
         clearTimeout(debounceTimer)
         void syncNow()
-      } else if (failures === 0) {
-        // While backing off, closing the panel must not push the retry later.
+      } else {
         schedule()
       }
     },

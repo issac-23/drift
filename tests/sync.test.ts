@@ -498,15 +498,15 @@ describe('sync client behaviour', () => {
       const { client, calls } = counting(false)
       client.start()
       await vi.advanceTimersByTimeAsync(0)
+      expect(calls()).toBe(1)
+      // Opening during the backoff sends nothing extra; the retry stays at 30 s.
       client.setActive(true)
-      await vi.advanceTimersByTimeAsync(0)
-      expect(calls()).toBe(2)
       await vi.advanceTimersByTimeAsync(29_999)
-      expect(calls()).toBe(2)
-      // Closing during the backoff keeps the retry where it was.
+      expect(calls()).toBe(1)
+      // Closing during the backoff keeps the retry where it was too.
       client.setActive(false)
       await vi.advanceTimersByTimeAsync(1)
-      expect(calls()).toBe(3)
+      expect(calls()).toBe(2)
       client.stop()
     })
   })
