@@ -98,8 +98,6 @@ export interface SyncDeps {
   loadLocal: () => Task[]
   /** Fold the server's tasks into the local file; true when the file changed. */
   mergeRemote: (remote: unknown[]) => boolean
-  /** Called after a merge changed the file, so the panel can refresh straight away. */
-  onMerged?: () => void
   onStatus?: (status: SyncStatus) => void
   log?: (msg: string) => void
   /** A cheap fingerprint of the local file, to tell our own merge writes from other changes. */
@@ -209,10 +207,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         for (const id of fresh) loggedRejected.add(id)
         log(`sync: server rejected ${fresh.length} task(s) (clock too far ahead?): ${fresh.join(', ')}`)
       }
-      if (changed) {
-        ownStamp = deps.fileStamp?.() ?? null
-        deps.onMerged?.()
-      }
+      if (changed) ownStamp = deps.fileStamp?.() ?? null
       if (lastFailure) log('sync: back online')
       failures = 0
       lastFailure = ''
