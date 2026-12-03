@@ -345,3 +345,16 @@ test('clicking a tab with the mouse does not hold the panel open', async () => {
   await page.mouse.move(2, 2)
   await expect(page.getByTestId('panel')).toHaveCSS('visibility', 'hidden', { timeout: 5000 })
 })
+
+test('the orb stops floating while faded and floats again when the pointer comes back', async () => {
+  const page = await app.firstWindow()
+  const orb = page.locator('[data-testid="ball"] > span')
+  await page.getByTestId('ball').hover()
+  await expect(orb).toHaveCSS('animation-play-state', 'running')
+  await page.mouse.move(2, 2)
+  await page.waitForTimeout(4500)
+  await expect(page.getByTestId('shell')).not.toHaveCSS('opacity', '1')
+  await expect(orb).toHaveCSS('animation-play-state', 'paused')
+  await page.getByTestId('ball').hover()
+  await expect(orb).toHaveCSS('animation-play-state', 'running')
+})

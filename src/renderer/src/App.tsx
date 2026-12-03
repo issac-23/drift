@@ -25,6 +25,7 @@ export default function App(): React.JSX.Element | null {
       <Ball
         rect={layout.ball}
         count={openCount}
+        faded={shell.faded}
         onClick={shell.ballClicked}
         onFocus={shell.ballFocused}
         onDragStart={shell.dragStarted}
