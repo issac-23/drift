@@ -67,12 +67,19 @@ describe('pointer', () => {
     expect(calls).toEqual(['move', 'relayout', 'save'])
   })
 
-  it('reset during a drag turns click-through on and makes later moves and ends no-ops', () => {
+  it('reset during a drag keeps the spot, turns click-through on, and makes later moves and ends no-ops', () => {
     const { p, calls } = setup()
     p.dragStart()
+    p.dragMove(5, 5)
     p.reset()
     p.dragMove(5, 5)
     p.dragEnd()
+    expect(calls).toEqual(['move', 'relayout', 'save', 'ignore:true'])
+  })
+
+  it('reset with no drag only turns click-through on', () => {
+    const { p, calls } = setup()
+    p.reset()
     expect(calls).toEqual(['ignore:true'])
   })
 

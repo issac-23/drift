@@ -45,7 +45,12 @@ export function createPointer(a: PointerAdapter): Pointer {
       a.scheduleSave()
     },
     reset() {
-      startBall = null
+      // A drag cut short by a crash or reload still keeps where it got to.
+      if (startBall) {
+        startBall = null
+        a.relayout()
+        a.scheduleSave()
+      }
       a.setIgnore(true)
     },
   }
