@@ -436,4 +436,78 @@ describe('sync client behaviour', () => {
     expect(calls).toBe(2)
     client.stop()
   })
+
+  describe('panel open and closed', () => {
+    function counting(ok = true): { client: SyncClient; calls: () => number } {
+      let n = 0
+      const client = createSyncClient({
+        ...base,
+        fetch: (async () => {
+          n++
+          if (!ok) throw new Error('network down')
+          return new Response(JSON.stringify({ tasks: [] }), { status: 200 })
+        }) as typeof fetch,
+        loadLocal: () => [],
+        mergeRemote: () => false,
+        intervalMs: 60_000,
+        openIntervalMs: 5000,
+        backoffMs: [30_000],
+      })
+      return { client, calls: () => n }
+    }
+
+    it('syncs at once on open, then on the fast interval; closed, on the slow one', async () => {
+      vi.useFakeTimers()
+      const { client, calls } = counting()
+      client.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls()).toBe(1)
+      client.setActive(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls()).toBe(2)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(calls()).toBe(3)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(calls()).toBe(4)
+      client.setActive(false)
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(calls()).toBe(4)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls()).toBe(5)
+      client.stop()
+    })
+
+    it('adds no requests for repeated opens or an open during a cycle', async () => {
+      vi.useFakeTimers()
+      const { client, calls } = counting()
+      client.start() // first cycle still in flight
+      client.setActive(true)
+      client.setActive(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls()).toBe(1)
+      client.setActive(true)
+      await vi.advanceTimersByTimeAsync(4999)
+      expect(calls()).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls()).toBe(2)
+      client.stop()
+    })
+
+    it('still backs off while open when requests fail', async () => {
+      vi.useFakeTimers()
+      const { client, calls } = counting(false)
+      client.start()
+      await vi.advanceTimersByTimeAsync(0)
+      client.setActive(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls()).toBe(2)
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(calls()).toBe(2)
+      // Closing during the backoff keeps the retry where it was.
+      client.setActive(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(calls()).toBe(3)
+      client.stop()
+    })
+  })
 })

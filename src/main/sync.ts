@@ -8,7 +8,8 @@ import {
   SYNC_BACKOFF_MS,
   SYNC_BATCH_SIZE,
   SYNC_DEBOUNCE_MS,
-  SYNC_INTERVAL_MS,
+  SYNC_INTERVAL_CLOSED_MS,
+  SYNC_INTERVAL_OPEN_MS,
   SYNC_LOCAL_READ_RETRY_MS,
   SYNC_TIMEOUT_MS,
 } from '../shared/config'
@@ -104,7 +105,10 @@ export interface SyncDeps {
   /** A cheap fingerprint of the local file, to tell our own merge writes from other changes. */
   fileStamp?: () => string | null
   now?: () => number
+  /** Gap between cycles while the panel is closed. */
   intervalMs?: number
+  /** Gap between cycles while the panel is open. */
+  openIntervalMs?: number
   debounceMs?: number
   timeoutMs?: number
   backoffMs?: number[]
@@ -124,12 +128,15 @@ export interface SyncClient {
   stop(): void
   /** The local file changed: sync soon, unless the change was our own merge. */
   onLocalChange(): void
+  /** The panel opened (sync now, then often) or closed (sync rarely). */
+  setActive(active: boolean): void
 }
 
 export function createSyncClient(deps: SyncDeps): SyncClient {
   const log = deps.log ?? console.log
   const now = deps.now ?? Date.now
-  const interval = deps.intervalMs ?? SYNC_INTERVAL_MS
+  const interval = deps.intervalMs ?? SYNC_INTERVAL_CLOSED_MS
+  const openInterval = deps.openIntervalMs ?? SYNC_INTERVAL_OPEN_MS
   const debounce = deps.debounceMs ?? SYNC_DEBOUNCE_MS
   const timeout = deps.timeoutMs ?? SYNC_TIMEOUT_MS
   const backoff = deps.backoffMs ?? SYNC_BACKOFF_MS
@@ -139,6 +146,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   let rerun = false
   let scheduling = false
   let closed = false
+  let active = false
   let timer: NodeJS.Timeout | undefined
   let debounceTimer: NodeJS.Timeout | undefined
   let ownStamp: string | null = null
@@ -225,7 +233,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   function schedule(): void {
     clearTimeout(timer)
     if (!scheduling || closed) return
-    const wait = failures > 0 ? backoff[Math.min(failures, backoff.length) - 1] : interval
+    const wait = failures > 0 ? backoff[Math.min(failures, backoff.length) - 1] : active ? openInterval : interval
     timer = setTimeout(() => void syncNow(), wait)
   }
 
@@ -275,6 +283,19 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       }
       clearTimeout(debounceTimer)
       debounceTimer = setTimeout(() => void syncNow(), debounce)
+    },
+    setActive(next) {
+      if (next === active) return
+      active = next
+      // A cycle in flight reschedules itself with the new interval when it ends.
+      if (!scheduling || closed || running) return
+      if (active) {
+        clearTimeout(debounceTimer)
+        void syncNow()
+      } else if (failures === 0) {
+        // While backing off, closing the panel must not push the retry later.
+        schedule()
+      }
     },
   }
 }

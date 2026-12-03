@@ -193,6 +193,8 @@ export function useShell(): Shell {
     }
   }, [enterZone, scheduleClose, touch])
 
+  useEffect(() => window.drift.setPanelOpen(open), [open])
+
   const setPin = useCallback(
     (v: boolean) => {
       pinnedRef.current = v

@@ -50,6 +50,10 @@ let crashTimes: number[] = []
 let stopFullscreenWatch: (() => void) | null = null
 let syncClient: SyncClient | null = null
 let syncStatus: SyncStatus = { state: 'off' }
+// The renderer's panel state; a hidden window counts as closed, even with the panel pinned.
+let panelOpen = false
+let windowShown = false
+const updateSyncActive = (): void => syncClient?.setActive(panelOpen && windowShown)
 
 const liveWin = (): BrowserWindow | null => (win && !win.isDestroyed() ? win : null)
 // Created up front so every caller can use it; until the window exists (or once it is gone) it does nothing.
@@ -59,8 +63,14 @@ const visibility = createVisibility({
     const w = liveWin()
     w?.showInactive()
     w?.setAlwaysOnTop(true, 'screen-saver')
+    windowShown = !!w
+    updateSyncActive()
   },
-  hide: () => liveWin()?.hide(),
+  hide: () => {
+    liveWin()?.hide()
+    windowShown = false
+    updateSyncActive()
+  },
 })
 
 const resourcePath = (name: string): string => path.join(app.getAppPath(), 'resources', name)
@@ -159,7 +169,7 @@ function setSyncStatus(s: SyncStatus): void {
 
 /** Start the sync client; it re-reads sync.json every cycle, so editing or creating the file needs no restart. */
 function startSync(): void {
-  // sync.json is re-read every cycle: log each distinct message once, not every 30 s.
+  // sync.json is re-read every cycle: log each distinct message once, not every cycle.
   let lastLog = ''
   const logOnce = (msg: string): void => {
     if (msg === lastLog) return
@@ -225,6 +235,9 @@ function createWindow(): void {
   win.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason === 'clean-exit' || quitting) return
     pointer.reset()
+    // A page that is not reloaded never reports the panel closed.
+    panelOpen = false
+    updateSyncActive()
     const now = Date.now()
     crashTimes = crashTimes.filter((t) => now - t < RENDERER_CRASH_WINDOW_MS)
     crashTimes.push(now)
@@ -312,6 +325,12 @@ function registerIpc(): void {
 
   ipcMain.on(CH.ignoreMouse, (e, ignore: unknown) => {
     if (fromWindow(e) && typeof ignore === 'boolean') pointer.setIgnore(ignore)
+  })
+
+  ipcMain.on(CH.panelOpen, (e, open: unknown) => {
+    if (!fromWindow(e) || typeof open !== 'boolean') return
+    panelOpen = open
+    updateSyncActive()
   })
 
   ipcMain.on(CH.dragStart, (e) => {
