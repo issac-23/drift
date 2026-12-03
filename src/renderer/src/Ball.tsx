@@ -5,6 +5,8 @@ import type { Rect } from '../../shared/layout'
 interface Props {
   rect: Rect
   count: number
+  /** Idle: pause the float so the transparent window stops repainting. */
+  faded: boolean
   onClick: () => void
   onFocus: () => void
   onDragStart: () => void
@@ -12,7 +14,7 @@ interface Props {
 }
 
 /** The floating orb. Dragging uses pointer events + IPC, never -webkit-app-region. */
-export function Ball({ rect, count, onClick, onFocus, onDragStart, onDragEnd }: Props): React.JSX.Element {
+export function Ball({ rect, count, faded, onClick, onFocus, onDragStart, onDragEnd }: Props): React.JSX.Element {
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
 
   // End a press, telling main to clear its drag state if a drag was under way.
@@ -79,7 +81,7 @@ export function Ball({ rect, count, onClick, onFocus, onDragStart, onDragEnd }: 
       >
         {/* The float animation lives on the orb, so the button itself holds still. */}
         <span
-          className="pointer-events-none flex h-full w-full animate-float items-center justify-center rounded-full font-display text-[17px] font-medium leading-none text-[#2b2250]"
+          className={`pointer-events-none flex h-full w-full animate-float ${faded ? '[animation-play-state:paused]' : ''} items-center justify-center rounded-full font-display text-[17px] font-medium leading-none text-[#2b2250]`}
           style={{
             background:
               'radial-gradient(circle at 32% 28%, #fff4ec 0%, #fdba9a 32%, #b8a6f2 78%, #8f86e0 100%)',
