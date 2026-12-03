@@ -57,3 +57,14 @@ export function computeLayout(ball: Point, wa: Rect): Layout {
     side,
   }
 }
+
+/** Where a drag puts the ball: start plus delta, clamped to the work area of that target point. */
+export function dragBall(start: Point, dx: number, dy: number, workAreaFor: (p: Point) => Rect): Point {
+  const target = { x: start.x + dx, y: start.y + dy }
+  return clampBall(target, workAreaFor(target))
+}
+
+/** Window position that keeps the ball at its current spot inside the window while dragging. */
+export function dragWindow(ball: Point, layout: Layout): Point {
+  return { x: ball.x - layout.ball.x, y: ball.y - layout.ball.y }
+}

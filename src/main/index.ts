@@ -23,6 +23,7 @@ import { readSettings, writeSettings } from './settings'
 import { startFullscreenWatcher } from './fullscreen'
 import { watchDataFile } from './watcher'
 import { createVisibility } from './visibility'
+import { createPointer } from './pointer'
 import { createSyncClient, getSyncFile, readSyncSettings, statStamp } from './sync'
 import type { SyncClient } from './sync'
 import type { SyncStatus } from '../shared/sync-status'
@@ -40,7 +41,6 @@ let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let ball: Point = { x: 0, y: 0 }
 let layout: Layout | null = null
-let dragStartBall: Point | null = null
 let lastTasksJson = ''
 let lastTasks: Task[] = []
 let retryTimer: NodeJS.Timeout | undefined
@@ -98,6 +98,22 @@ function scheduleSave(): void {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => writeSettings(settingsFile, { ball }), POSITION_SAVE_DEBOUNCE_MS)
 }
+
+const pointer = createPointer({
+  setIgnore: (ignore) => {
+    if (ignore) liveWin()?.setIgnoreMouseEvents(true, { forward: true })
+    else liveWin()?.setIgnoreMouseEvents(false)
+  },
+  ball: () => ball,
+  layout: () => layout,
+  workAreaFor,
+  move: (p, w) => {
+    ball = p
+    applyBounds(w.x, w.y)
+  },
+  relayout,
+  scheduleSave,
+})
 
 let lastReadError = ''
 let lastStatusJson = ''
@@ -190,7 +206,7 @@ function createWindow(): void {
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setMenu(null)
   // Click-through until the renderer reports the pointer is over the ball or panel.
-  win.setIgnoreMouseEvents(true, { forward: true })
+  pointer.reset()
 
   // The renderer must never navigate away or open other windows.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -208,10 +224,7 @@ function createWindow(): void {
   // A crashed page leaves a transparent window that shows nothing, so reload it.
   win.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason === 'clean-exit' || quitting) return
-    // The new page starts with no zone, so make the window click-through again
-    // and drop any drag that was under way.
-    win?.setIgnoreMouseEvents(true, { forward: true })
-    dragStartBall = null
+    pointer.reset()
     const now = Date.now()
     crashTimes = crashTimes.filter((t) => now - t < RENDERER_CRASH_WINDOW_MS)
     crashTimes.push(now)
@@ -249,8 +262,7 @@ function startWatchingFullscreen(): void {
 function reloadPage(): void {
   if (!win || win.isDestroyed()) return
   crashTimes = []
-  win.setIgnoreMouseEvents(true, { forward: true })
-  dragStartBall = null
+  pointer.reset()
   lastTasksJson = ''
   visibility.reload()
   win.webContents.reload()
@@ -299,27 +311,17 @@ function registerIpc(): void {
   }
 
   ipcMain.on(CH.ignoreMouse, (e, ignore: unknown) => {
-    if (!fromWindow(e) || typeof ignore !== 'boolean') return
-    if (ignore) win?.setIgnoreMouseEvents(true, { forward: true })
-    else win?.setIgnoreMouseEvents(false)
+    if (fromWindow(e) && typeof ignore === 'boolean') pointer.setIgnore(ignore)
   })
 
   ipcMain.on(CH.dragStart, (e) => {
-    if (fromWindow(e)) dragStartBall = { ...ball }
+    if (fromWindow(e)) pointer.dragStart()
   })
   ipcMain.on(CH.dragMove, (e, dx: unknown, dy: unknown) => {
-    if (!fromWindow(e) || !dragStartBall || !layout || !isDelta(dx) || !isDelta(dy)) return
-    const target = { x: dragStartBall.x + dx, y: dragStartBall.y + dy }
-    ball = clampBall(target, workAreaFor(target))
-    // While dragging, keep the same ball offset inside the window; which side the
-    // panel opens on is recomputed on release.
-    applyBounds(ball.x - layout.ball.x, ball.y - layout.ball.y)
+    if (fromWindow(e) && isDelta(dx) && isDelta(dy)) pointer.dragMove(dx, dy)
   })
   ipcMain.on(CH.dragEnd, (e) => {
-    if (!fromWindow(e) || !dragStartBall) return
-    dragStartBall = null
-    relayout()
-    scheduleSave()
+    if (fromWindow(e)) pointer.dragEnd()
   })
 }
 

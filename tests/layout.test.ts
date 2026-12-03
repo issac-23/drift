@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BALL_SIZE } from '../src/shared/config'
-import { clampBall, computeLayout } from '../src/shared/layout'
+import { clampBall, computeLayout, dragBall, dragWindow } from '../src/shared/layout'
 import type { Rect } from '../src/shared/layout'
 
 const inside = (r: Rect, wa: Rect): boolean =>
@@ -48,5 +48,22 @@ describe('layout', () => {
   it('clamps a ball back onto the work area', () => {
     const wa = screens[0]
     expect(clampBall({ x: 5000, y: -300 }, wa)).toEqual({ x: 1920 - BALL_SIZE, y: 0 })
+  })
+
+  it('drags the ball by the delta and clamps it to the work area of the target point', () => {
+    const left = screens[2]
+    const right = screens[0]
+    const workAreaFor = (p: { x: number }): Rect => (p.x < 0 ? left : right)
+    expect(dragBall({ x: 100, y: 100 }, 50, -20, workAreaFor)).toEqual({ x: 150, y: 80 })
+    // Dragged across onto the left screen: clamped to that screen, not the start one.
+    expect(dragBall({ x: 100, y: 100 }, -600, 2000, workAreaFor)).toEqual({ x: -500, y: 1080 - BALL_SIZE })
+  })
+
+  it('moves the window so the ball keeps its spot inside it', () => {
+    const wa = screens[0]
+    const l = computeLayout({ x: 500, y: 500 }, wa)
+    const w = dragWindow({ x: 530, y: 470 }, l)
+    expect({ x: w.x + l.ball.x, y: w.y + l.ball.y }).toEqual({ x: 530, y: 470 })
+    expect(w).toEqual({ x: l.window.x + 30, y: l.window.y - 30 })
   })
 })
