@@ -193,7 +193,8 @@ export function useShell(): Shell {
     }
   }, [enterZone, scheduleClose, touch])
 
-  useEffect(() => window.drift.setPanelOpen(open), [open])
+  // A pinned panel left idle fades; it then syncs at the slow rate, so it can't eat the daily request budget.
+  useEffect(() => window.drift.setPanelOpen(open && !faded), [open, faded])
 
   const setPin = useCallback(
     (v: boolean) => {
