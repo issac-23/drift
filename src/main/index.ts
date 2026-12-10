@@ -62,6 +62,8 @@ const visibility = createVisibility({
   show: () => {
     const w = liveWin()
     w?.showInactive()
+    // Windows drops skipTaskbar after a hide and show, so set it again on every show.
+    w?.setSkipTaskbar(true)
     w?.setAlwaysOnTop(true, 'screen-saver')
     windowShown = !!w
     updateSyncActive()
