@@ -265,6 +265,80 @@ describe('two devices through a server', () => {
   })
 })
 
+describe('sending only what the server lacks', () => {
+  let server: TestServer
+  beforeEach(async () => {
+    server = await startServer()
+  })
+  afterEach(async () => {
+    await server.close()
+  })
+
+  // A device whose fetch records the ids of every task it posts, one array per request.
+  function recording(settings: () => { url: string; key: string } = () => ({ url: server.url, key: TEST_KEY })) {
+    const file = path.join(dir, 'delta.json')
+    const sent: string[][] = []
+    const net = { down: false }
+    const client = createSyncClient({
+      getSettings: settings,
+      fetch: async (input, init) => {
+        sent.push((JSON.parse(String(init?.body)) as { tasks: Task[] }).tasks.map((t) => t.id).sort())
+        if (net.down) throw new Error('offline')
+        return fetch(input, init)
+      },
+      loadLocal: () => withFile(file, () => loadTasks({ includeDeleted: true })),
+      mergeRemote: (remote) => withFile(file, () => mergeRemote(remote)),
+      log: () => {},
+    })
+    return { file, client, sent, net }
+  }
+
+  it('sends everything first, then nothing while nothing changes', async () => {
+    const d = recording()
+    put(d.file, [task({ id: ID_A }), task({ id: ID_B, deletedAt: T1 })])
+    await d.client.syncNow()
+    await d.client.syncNow()
+    expect(d.sent).toEqual([[ID_A, ID_B], []])
+  })
+
+  it('sends only the edited task', async () => {
+    const d = recording()
+    put(d.file, [task({ id: ID_A }), task({ id: ID_B })])
+    await d.client.syncNow()
+    put(d.file, [task({ id: ID_A }), task({ id: ID_B, title: 'edited', updatedAt: T2 })])
+    await d.client.syncNow()
+    expect(d.sent[1]).toEqual([ID_B])
+    expect(server.store.get(ID_B)?.title).toBe('edited')
+  })
+
+  it('re-sends a task the server no longer has', async () => {
+    const d = recording()
+    put(d.file, [task({ id: ID_A }), task({ id: ID_B })])
+    await d.client.syncNow()
+    server.store.delete(ID_A)
+    await d.client.syncNow()
+    await d.client.syncNow()
+    expect(d.sent.slice(1)).toEqual([[], [ID_A]])
+    expect(server.store.has(ID_A)).toBe(true)
+  })
+
+  it('sends everything again after a failure and when the settings change', async () => {
+    let url = server.url
+    const d = recording(() => ({ url, key: TEST_KEY }))
+    put(d.file, [task({ id: ID_A }), task({ id: ID_B })])
+    await d.client.syncNow()
+    d.net.down = true
+    expect(await d.client.syncNow()).toBe(false)
+    d.net.down = false
+    await d.client.syncNow()
+    await d.client.syncNow()
+    url = `${server.url}/`
+    await d.client.syncNow()
+    const all = [ID_A, ID_B]
+    expect(d.sent).toEqual([all, [], all, [], all])
+  })
+})
+
 describe('sync client behaviour', () => {
   const base = { getSettings: () => ({ url: 'https://example.test', key: TEST_KEY }), log: () => {} }
 
