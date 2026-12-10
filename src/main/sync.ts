@@ -1,4 +1,4 @@
-// Sync with the private tend API: POST every local task, fold the merged list back in.
+// Sync with the private tend API: POST the local tasks the server lacks, fold the merged list back in.
 // The local file is the offline queue, so a failed cycle just tries again later.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -151,6 +151,10 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   const loggedRejected = new Set<string>()
   let loggedSkipped = 0
   let lastFailure = ''
+  // id -> updatedAt (ms) of the server's tasks after the last successful cycle, for the settings it was against.
+  // The server bills per task it is sent, so only tasks that differ from this go up; empty means send all.
+  let known = new Map<string, number>()
+  let knownFor = ''
 
   const status = (s: SyncStatus): void => deps.onStatus?.(s)
 
@@ -186,21 +190,35 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
           await new Promise((r) => setTimeout(r, wait))
         }
       }
-      const sendable = local.filter((t) => WireTaskSchema.safeParse(t).success)
-      const skipped = local.length - sendable.length
+      const valid = local.filter((t) => WireTaskSchema.safeParse(t).success)
+      const skipped = local.length - valid.length
       if (skipped > 0 && skipped !== loggedSkipped) {
         log(`sync: ${skipped} local task(s) the server would refuse are not being synced`)
       }
       loggedSkipped = skipped
 
+      // A different server or key may hold nothing of ours: start over and send everything.
+      const settingsId = `${settings.url}\n${settings.key}`
+      if (settingsId !== knownFor) {
+        known = new Map()
+        knownFor = settingsId
+      }
+      const sendable = valid.filter((t) => known.get(t.id) !== Date.parse(t.updatedAt))
+
       let changed = false
       const rejected: string[] = []
+      const seen = new Map<string, number>()
       // At least one request, so a device with nothing to send still receives.
       for (let i = 0; i === 0 || i < sendable.length; i += SYNC_BATCH_SIZE) {
         const reply = await post(settings, sendable.slice(i, i + SYNC_BATCH_SIZE))
         rejected.push(...(reply.rejected ?? []))
         if (deps.mergeRemote(reply.tasks)) changed = true
+        for (const t of reply.tasks) {
+          const { id, updatedAt } = (t ?? {}) as { id?: unknown; updatedAt?: unknown }
+          if (typeof id === 'string' && typeof updatedAt === 'string') seen.set(id, Date.parse(updatedAt))
+        }
       }
+      known = seen
 
       const fresh = rejected.filter((id) => !loggedRejected.has(id))
       if (fresh.length > 0) {
@@ -215,6 +233,8 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       status({ state: 'synced', at: lastOk })
       return true
     } catch (err) {
+      // A cycle that failed part way may have left the server in any state: send everything next time.
+      known = new Map()
       failures++
       const reason = err instanceof Error ? err.message : 'unknown error'
       // The same failure over and over is logged once.
