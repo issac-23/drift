@@ -14,6 +14,7 @@ import {
 } from '../shared/config'
 import { CH } from '../shared/ipc'
 import { clampBall, computeLayout } from '../shared/layout'
+import { planLoginItem } from '../shared/login-item'
 import type { Layout, Point, Rect } from '../shared/layout'
 import { addTask, deleteTask, getDataFile, loadTasks, mergeRemote, setStatus, updateTask } from '../shared/store'
 import { runTaskOp, TASK_OPS } from '../shared/task-ops'
@@ -362,11 +363,12 @@ if (!app.requestSingleInstanceLock()) {
   if (app.isPackaged && !process.env.DRIFT_DATA_FILE) {
     const exePath = process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath
     const saved = readSettings(settingsFile)
-    const registeredHere = saved.loginItemPath ? saved.loginItemPath === exePath : !!saved.loginItemRegistered
-    if (!saved.loginItemRegistered || !registeredHere) {
+    const plan = planLoginItem(saved, exePath)
+    if (plan.register) {
+      if (plan.remove) app.setLoginItemSettings({ openAtLogin: false, path: plan.remove })
       app.setLoginItemSettings({ openAtLogin: true, path: exePath })
       writeSettings(settingsFile, { loginItemRegistered: true, loginItemPath: exePath })
-    } else if (!saved.loginItemPath) {
+    } else if (plan.backfillPath) {
       writeSettings(settingsFile, { loginItemPath: exePath })
     }
   }
