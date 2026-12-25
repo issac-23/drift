@@ -9,7 +9,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build && npm run build:mcp",
     "build:mcp": "node scripts/build-mcp.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "tsc -b",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
     "dist": "npm run build && electron-builder --win portable --publish never"
