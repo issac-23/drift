@@ -204,13 +204,13 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         knownFor = settingsId
       }
 
-      let changed = false
       const rejected: string[] = []
       const seen = new Map<string, number>()
       const exchange = async (batch: Task[]): Promise<void> => {
         const reply = await post(settings, batch)
         rejected.push(...(reply.rejected ?? []))
-        if (deps.mergeRemote(reply.tasks)) changed = true
+        // Stamped at once: an edit made while a later request is in flight must not pass for our own write.
+        if (deps.mergeRemote(reply.tasks)) ownStamp = deps.fileStamp?.() ?? null
         for (const t of reply.tasks) {
           const { id, updatedAt } = (t ?? {}) as { id?: unknown; updatedAt?: unknown }
           if (typeof id === 'string' && typeof updatedAt === 'string') seen.set(id, Date.parse(updatedAt))
@@ -235,7 +235,6 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         for (const id of fresh) loggedRejected.add(id)
         log(`sync: server rejected ${fresh.length} task(s) (clock too far ahead?): ${fresh.join(', ')}`)
       }
-      if (changed) ownStamp = deps.fileStamp?.() ?? null
       if (lastFailure) log('sync: back online')
       failures = 0
       lastFailure = ''

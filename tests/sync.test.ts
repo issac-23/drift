@@ -522,6 +522,42 @@ describe('sync client behaviour', () => {
     client.stop()
   })
 
+  it('tells its own merge from an edit made while the same cycle is still sending', async () => {
+    vi.useFakeTimers()
+    let calls = 0
+    let stamp = 'before'
+    let finishPush = (): void => {}
+    const client = createSyncClient({
+      ...base,
+      fetch: (async () => {
+        calls++
+        if (calls === 2) await new Promise<void>((r) => (finishPush = r))
+        return new Response(JSON.stringify({ tasks: calls === 1 ? [task({ id: ID_B })] : [] }), { status: 200 })
+      }) as typeof fetch,
+      loadLocal: () => (calls < 2 ? [task()] : []),
+      mergeRemote: (remote) => {
+        if (remote.length > 0) stamp = 'after-merge'
+        return remote.length > 0
+      },
+      fileStamp: () => stamp,
+      intervalMs: 60_000,
+      debounceMs: 100,
+    })
+    client.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toBe(2) // the pull merged, the push is in flight
+    client.onLocalChange() // the watcher noticing our own write
+    await vi.advanceTimersByTimeAsync(500)
+    stamp = 'edited-by-user'
+    finishPush()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls).toBe(2)
+    client.onLocalChange()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(calls).toBe(3)
+    client.stop()
+  })
+
   describe('panel open and closed', () => {
     function counting(ok = true): { client: SyncClient; calls: () => number } {
       let n = 0
