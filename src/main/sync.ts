@@ -152,7 +152,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   let loggedSkipped = 0
   let lastFailure = ''
   // id -> updatedAt (ms) of the server's tasks after the last successful cycle, for the settings it was against.
-  // The server bills per task it is sent, so only tasks that differ from this go up; empty means send all.
+  // The server bills per task it is sent, so only tasks newer than this go up; empty means ask before sending.
   let known = new Map<string, number>()
   let knownFor = ''
 
@@ -197,26 +197,36 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       }
       loggedSkipped = skipped
 
-      // A different server or key may hold nothing of ours: start over and send everything.
+      // A different server or key may hold nothing of ours: start over.
       const settingsId = `${settings.url}\n${settings.key}`
       if (settingsId !== knownFor) {
         known = new Map()
         knownFor = settingsId
       }
-      const sendable = valid.filter((t) => known.get(t.id) !== Date.parse(t.updatedAt))
 
       let changed = false
       const rejected: string[] = []
       const seen = new Map<string, number>()
-      // At least one request, so a device with nothing to send still receives.
-      for (let i = 0; i === 0 || i < sendable.length; i += SYNC_BATCH_SIZE) {
-        const reply = await post(settings, sendable.slice(i, i + SYNC_BATCH_SIZE))
+      const exchange = async (batch: Task[]): Promise<void> => {
+        const reply = await post(settings, batch)
         rejected.push(...(reply.rejected ?? []))
         if (deps.mergeRemote(reply.tasks)) changed = true
         for (const t of reply.tasks) {
           const { id, updatedAt } = (t ?? {}) as { id?: unknown; updatedAt?: unknown }
           if (typeof id === 'string' && typeof updatedAt === 'string') seen.set(id, Date.parse(updatedAt))
         }
+      }
+      // With nothing known, look before sending: the server usually has most of the list already.
+      const pulled = known.size === 0
+      if (pulled) {
+        await exchange([])
+        known = seen
+      }
+      // Not `<`: an id the server lacks, or holds with an unreadable date, must be sent.
+      const sendable = valid.filter((t) => !(known.get(t.id)! >= Date.parse(t.updatedAt)))
+      // At least one request, so a device with nothing to send still receives.
+      for (let i = 0; i < sendable.length || (i === 0 && !pulled); i += SYNC_BATCH_SIZE) {
+        await exchange(sendable.slice(i, i + SYNC_BATCH_SIZE))
       }
       known = seen
 
@@ -233,7 +243,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       status({ state: 'synced', at: lastOk })
       return true
     } catch (err) {
-      // A cycle that failed part way may have left the server in any state: send everything next time.
+      // A cycle that failed part way may have left the server in any state: look at it again next time.
       known = new Map()
       failures++
       const reason = err instanceof Error ? err.message : 'unknown error'

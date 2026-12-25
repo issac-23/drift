@@ -293,12 +293,24 @@ describe('sending only what the server lacks', () => {
     return { file, client, sent, net }
   }
 
-  it('sends everything first, then nothing while nothing changes', async () => {
+  it('looks first, sends what the server lacks, then nothing while nothing changes', async () => {
     const d = recording()
     put(d.file, [task({ id: ID_A }), task({ id: ID_B, deletedAt: T1 })])
     await d.client.syncNow()
     await d.client.syncNow()
-    expect(d.sent).toEqual([[ID_A, ID_B], []])
+    expect(d.sent).toEqual([[], [ID_A, ID_B], []])
+  })
+
+  it('sends only what is newer here when the server already has the rest', async () => {
+    const d = recording()
+    server.store.set(ID_A, task({ id: ID_A }))
+    server.store.set(ID_B, task({ id: ID_B, title: 'old' }))
+    server.store.set(ID_C, task({ id: ID_C, title: 'edited on phone', updatedAt: T2 }))
+    put(d.file, [task({ id: ID_A }), task({ id: ID_B, title: 'edited here', updatedAt: T2 }), task({ id: ID_C })])
+    await d.client.syncNow()
+    expect(d.sent).toEqual([[], [ID_B]])
+    expect(server.store.get(ID_B)?.title).toBe('edited here')
+    expect(read(d.file)[2].title).toBe('edited on phone')
   })
 
   it('sends only the edited task', async () => {
@@ -307,7 +319,7 @@ describe('sending only what the server lacks', () => {
     await d.client.syncNow()
     put(d.file, [task({ id: ID_A }), task({ id: ID_B, title: 'edited', updatedAt: T2 })])
     await d.client.syncNow()
-    expect(d.sent[1]).toEqual([ID_B])
+    expect(d.sent.slice(2)).toEqual([[ID_B]])
     expect(server.store.get(ID_B)?.title).toBe('edited')
   })
 
@@ -318,11 +330,11 @@ describe('sending only what the server lacks', () => {
     server.store.delete(ID_A)
     await d.client.syncNow()
     await d.client.syncNow()
-    expect(d.sent.slice(1)).toEqual([[], [ID_A]])
+    expect(d.sent.slice(2)).toEqual([[], [ID_A]])
     expect(server.store.has(ID_A)).toBe(true)
   })
 
-  it('sends everything again after a failure and when the settings change', async () => {
+  it('looks again after a failure and when the settings change', async () => {
     let url = server.url
     const d = recording(() => ({ url, key: TEST_KEY }))
     put(d.file, [task({ id: ID_A }), task({ id: ID_B })])
@@ -334,8 +346,7 @@ describe('sending only what the server lacks', () => {
     await d.client.syncNow()
     url = `${server.url}/`
     await d.client.syncNow()
-    const all = [ID_A, ID_B]
-    expect(d.sent).toEqual([all, [], all, [], all])
+    expect(d.sent).toEqual([[], [ID_A, ID_B], [], [], [], []])
   })
 })
 
