@@ -350,6 +350,133 @@ describe('sending only what the server lacks', () => {
   })
 })
 
+describe('asking only for changes', () => {
+  const PAGE = 2
+
+  /** A server that understands `since`: every write gets the next revision, and replies are pages of changes. */
+  function revServer() {
+    const s = { store: new Map<string, Task>(), revs: new Map<string, number>(), rev: 100, legacy: false }
+    const save = (t: Task): void => {
+      s.store.set(t.id, t)
+      s.revs.set(t.id, ++s.rev)
+    }
+    const wipe = (rev: number): void => {
+      s.store.clear()
+      s.revs.clear()
+      s.rev = rev
+    }
+    const log: { since: string | null; sent: string[]; got: string[] }[] = []
+    const fake = (async (input: string, init: RequestInit) => {
+      const asked = new URL(input).searchParams.get('since')
+      const posted = (JSON.parse(String(init.body)) as { tasks: Task[] }).tasks
+      for (const t of posted) {
+        const stored = s.store.get(t.id)
+        if (!stored || t.updatedAt > stored.updatedAt) save(t)
+      }
+      const from = Number(asked) > s.rev ? 0 : Number(asked)
+      const page = [...s.revs].filter(([, r]) => r > from).sort((a, b) => a[1] - b[1]).slice(0, PAGE)
+      const ids = s.legacy ? [...s.store.keys()] : [...new Set([...page.map(([id]) => id), ...posted.map((t) => t.id)])]
+      log.push({ since: asked, sent: posted.map((t) => t.id), got: ids })
+      const body = { tasks: ids.map((id) => s.store.get(id)), rejected: [] }
+      const cursor = { rev: page.at(-1)?.[1] ?? from, more: page.length === PAGE }
+      return new Response(JSON.stringify(s.legacy ? body : { ...body, ...cursor }), { status: 200 })
+    }) as unknown as typeof fetch
+    return { s, save, wipe, log, fake }
+  }
+
+  function setup(tasks: Task[]) {
+    const server = revServer()
+    const file = path.join(dir, 'since.json')
+    const clock = { now: 1_000_000 }
+    put(file, tasks)
+    const client = createSyncClient({
+      getSettings: () => ({ url: 'https://example.test', key: TEST_KEY }),
+      fetch: server.fake,
+      loadLocal: () => withFile(file, () => loadTasks({ includeDeleted: true })),
+      mergeRemote: (remote) => withFile(file, () => mergeRemote(remote)),
+      log: () => {},
+      now: () => clock.now,
+    })
+    /** Run a cycle and return only the requests it made. */
+    const cycle = async () => {
+      server.log.length = 0
+      expect(await client.syncNow()).toBe(true)
+      return [...server.log]
+    }
+    return { ...server, file, clock, cycle }
+  }
+
+  const ids = (file: string): string[] => read(file).map((t) => t.id)
+
+  it('gets nothing while nothing changes, and only the changed task when another device edits', async () => {
+    const d = setup([task({ id: ID_A }), task({ id: ID_B })])
+    await d.cycle()
+    await d.cycle()
+    expect(await d.cycle()).toEqual([{ since: '102', sent: [], got: [] }])
+    d.save(task({ id: ID_B, title: 'edited on phone', updatedAt: T2 }))
+    expect(await d.cycle()).toEqual([{ since: '102', sent: [], got: [ID_B] }])
+    expect(read(d.file)[1].title).toBe('edited on phone')
+    expect(await d.cycle()).toEqual([{ since: '103', sent: [], got: [] }])
+  })
+
+  it('fetches every page before deciding what to send', async () => {
+    const d = setup([task({ id: ID_A }), task({ id: ID_B }), task({ id: ID_C, title: 'only here' })])
+    const extra = [4, 5, 6].map((n) => `${n}`.repeat(8) + '-4444-4444-8444-444444444444')
+    for (const id of [ID_A, ID_B, ...extra]) d.save(task({ id }))
+    const requests = await d.cycle()
+    expect(requests.map((r) => r.sent)).toEqual([[], [], [], [ID_C]])
+    expect(ids(d.file)).toEqual([ID_A, ID_B, ID_C, ...extra])
+    expect(d.s.store.get(ID_C)?.title).toBe('only here')
+  })
+
+  it('sends everything again when the server was wiped', async () => {
+    const d = setup([task({ id: ID_A }), task({ id: ID_B })])
+    await d.cycle()
+    await d.cycle()
+    d.wipe(0)
+    await d.cycle()
+    await d.cycle()
+    expect([...d.s.store.keys()].sort()).toEqual([ID_A, ID_B])
+  })
+
+  it('heals within a day when the server was wiped and another device wrote first', async () => {
+    const d = setup([task({ id: ID_A }), task({ id: ID_B })])
+    await d.cycle()
+    await d.cycle()
+    d.wipe(5000)
+    d.save(task({ id: ID_C }))
+    await d.cycle()
+    expect(d.s.store.has(ID_A)).toBe(false)
+    d.clock.now += 24 * 60 * 60_000
+    await d.cycle()
+    await d.cycle()
+    expect([...d.s.store.keys()].sort()).toEqual([ID_A, ID_B, ID_C])
+  })
+
+  it('brings back tasks the local file lost or rolled back', async () => {
+    const d = setup([task({ id: ID_A, updatedAt: T2 }), task({ id: ID_B })])
+    await d.cycle()
+    await d.cycle()
+    fs.rmSync(d.file)
+    await d.cycle()
+    expect(ids(d.file)).toEqual([ID_A, ID_B])
+    put(d.file, [task({ id: ID_A, title: 'old backup', updatedAt: T1 }), task({ id: ID_B })])
+    await d.cycle()
+    expect(read(d.file)[0].updatedAt).toBe(T2)
+  })
+
+  it('keeps working when the server goes back to full lists', async () => {
+    const d = setup([task({ id: ID_A })])
+    await d.cycle()
+    await d.cycle()
+    d.s.legacy = true
+    d.save(task({ id: ID_B }))
+    await d.cycle()
+    expect(ids(d.file)).toEqual([ID_A, ID_B])
+    expect(await d.cycle()).toEqual([{ since: '0', sent: [], got: [ID_A, ID_B] }])
+  })
+})
+
 describe('sync client behaviour', () => {
   const base = { getSettings: () => ({ url: 'https://example.test', key: TEST_KEY }), log: () => {} }
 

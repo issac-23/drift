@@ -8,6 +8,7 @@ import {
   SYNC_BACKOFF_MS,
   SYNC_BATCH_SIZE,
   SYNC_DEBOUNCE_MS,
+  SYNC_FULL_PULL_MS,
   SYNC_INTERVAL_CLOSED_MS,
   SYNC_INTERVAL_OPEN_MS,
   SYNC_LOCAL_READ_RETRY_MS,
@@ -88,6 +89,10 @@ const WireTaskSchema = z.object({
 const ResponseSchema = z.object({
   tasks: z.array(z.unknown()),
   rejected: z.array(z.string()).optional(),
+  /** Sent only by a server that understands `since`: `tasks` is then what changed after it, up to this revision. */
+  rev: z.number().optional(),
+  /** More changes are waiting after `rev`. */
+  more: z.boolean().optional(),
 })
 
 export interface SyncDeps {
@@ -155,11 +160,14 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   // The server bills per task it is sent, so only tasks newer than this go up; empty means ask before sending.
   let known = new Map<string, number>()
   let knownFor = ''
+  // The server revision `known` is up to date with; 0 when the server has none.
+  let since = 0
+  let lastFull = 0
 
   const status = (s: SyncStatus): void => deps.onStatus?.(s)
 
-  async function post(settings: SyncSettings, batch: Task[]): Promise<z.infer<typeof ResponseSchema>> {
-    const res = await deps.fetch(tasksEndpoint(settings.url), {
+  async function post(settings: SyncSettings, batch: Task[], cursor: number): Promise<z.infer<typeof ResponseSchema>> {
+    const res = await deps.fetch(`${tasksEndpoint(settings.url)}?since=${cursor}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.key}` },
       body: JSON.stringify({ tasks: batch }),
@@ -205,16 +213,36 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       }
 
       const rejected: string[] = []
-      const seen = new Map<string, number>()
+      // A change list never repeats a task this file has since lost (set aside as corrupt, or an old copy
+      // restored), so ask for everything when the file is behind what the server had.
+      const localAt = new Map(local.map((t) => [t.id, Date.parse(t.updatedAt)]))
+      const behind = [...known].some(([id, at]) => !(localAt.get(id)! >= at))
+      const full = since === 0 || known.size === 0 || behind || now() - lastFull >= SYNC_FULL_PULL_MS
+      const startedAt = now()
+      let cursor = full ? 0 : since
+      const seen = new Map(full ? [] : known)
       const exchange = async (batch: Task[]): Promise<void> => {
-        const reply = await post(settings, batch)
-        rejected.push(...(reply.rejected ?? []))
-        // Stamped at once: an edit made while a later request is in flight must not pass for our own write.
-        if (deps.mergeRemote(reply.tasks)) ownStamp = deps.fileStamp?.() ?? null
-        for (const t of reply.tasks) {
-          const { id, updatedAt } = (t ?? {}) as { id?: unknown; updatedAt?: unknown }
-          if (typeof id === 'string' && typeof updatedAt === 'string') seen.set(id, Date.parse(updatedAt))
+        let received: unknown[] = []
+        for (let more = true; more; batch = []) {
+          const reply = await post(settings, batch, cursor)
+          rejected.push(...(reply.rejected ?? []))
+          received = received.concat(reply.tasks)
+          const rev = reply.rev ?? 0
+          // Every reply without revisions is the whole list; a lower revision means the server started over.
+          if (reply.rev === undefined || rev < cursor) {
+            seen.clear()
+            cursor = 0
+          }
+          more = reply.more === true && rev > cursor
+          cursor = rev
+          for (const t of reply.tasks) {
+            const { id, updatedAt } = (t ?? {}) as { id?: unknown; updatedAt?: unknown }
+            if (typeof id === 'string' && typeof updatedAt === 'string') seen.set(id, Date.parse(updatedAt))
+          }
         }
+        // Once for all pages: every merge re-reads the whole file.
+        // Stamped at once: an edit made while a later request is in flight must not pass for our own write.
+        if (received.length > 0 && deps.mergeRemote(received)) ownStamp = deps.fileStamp?.() ?? null
       }
       // With nothing known, look before sending: the server usually has most of the list already.
       const pulled = known.size === 0
@@ -229,6 +257,8 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         await exchange(sendable.slice(i, i + SYNC_BATCH_SIZE))
       }
       known = seen
+      since = cursor
+      if (full) lastFull = startedAt
 
       const fresh = rejected.filter((id) => !loggedRejected.has(id))
       if (fresh.length > 0) {
