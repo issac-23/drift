@@ -36,7 +36,8 @@ beforeEach(async () => {
   env.DRIFT_DATA_FILE = file
   client = new Client({ name: 'drift-test', version: '0.0.0' })
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [bundle], env }))
-})
+  // The first start of a freshly built bundle took 3.6 s on a busy machine and has passed the 10 s default.
+}, 60_000)
 
 afterEach(async () => {
   await client.close()

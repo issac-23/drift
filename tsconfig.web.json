@@ -8,6 +8,7 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
+    "tsBuildInfoFile": "node_modules/.cache/tsc/web.tsbuildinfo",
     "skipLibCheck": true,
     "isolatedModules": true
   },
