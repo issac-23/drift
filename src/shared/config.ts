@@ -66,6 +66,8 @@ export const SYNC_TIMEOUT_MS = 15_000
 export const SYNC_BACKOFF_MS = [30_000, 60_000, 120_000, 300_000]
 // Tasks per POST; the server accepts at most 1000.
 export const SYNC_BATCH_SIZE = 500
+// Between these, a server that supports it is only asked for changes. The full list heals anything a change list can't show.
+export const SYNC_FULL_PULL_MS = 24 * 60 * 60_000
 // How often the panel re-words "synced N min ago".
 export const SYNC_LABEL_TICK_MS = 30_000
 // Waits before re-reading the local file when another process holds it for a moment (EBUSY/EPERM).
